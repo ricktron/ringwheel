@@ -465,7 +465,9 @@ describe('capacity', () => {
     expect(accepted).toBeGreaterThan(3000);
     expect(refusals).toBeGreaterThan(0);
     expect(classes).toBeGreaterThan(1);
-  });
+  // 5,000 validated writes take about three seconds, and about twice that on a slow CI runner.
+  // The default limit of five seconds is too close, so this test states its own.
+  }, 60000);
 
   it('the largest valid classes can always be continued, with the real limits', () => {
     // (a) As much unfinished structure as the rules allow: many draws of long-named students, with dates and exclusions.
