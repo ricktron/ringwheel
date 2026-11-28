@@ -1,8 +1,8 @@
 /**
- * Guards for Presentation Draw (PR 10a: logic and storage, no screens).
+ * Guards for Presentation Draw (logic, storage and Classes-page safety; no screen of its own yet).
  *
  * - The presentation logic is pure: no network, no storage, no clock, no randomness of its own.
- * - Nothing a teacher can see is wired to it yet.
+ * - It has no screen of its own yet. The Classes page uses it only for the restore preview and backup wording.
  * - The frozen baseline used by the rollback tests is test-only and has not been edited.
  * - The database version and the Ecology wheel are untouched.
  */
@@ -34,6 +34,7 @@ describe('the presentation logic is pure', () => {
       'actions.ts',
       'capacity.ts',
       'carry-over.ts',
+      'describe.ts',
       'draw.ts',
       'eligibility.ts',
       'public-view.ts',
@@ -69,21 +70,54 @@ describe('the presentation logic is pure', () => {
   });
 });
 
-describe('nothing a teacher can see is wired to Presentation Draw yet', () => {
+describe('Presentation Draw has no screen of its own yet', () => {
   const reaches = (file: string) => importsOf(file).some((from) => /(^|\/)presentation\//.test(from) || /(^|\/)presentations$/.test(from));
+  const screens = app.filter((file) => /^src\/(pages|components|data\/[^/]+\.tsx?$)/.test(file) || file === 'src/App.tsx' || file === 'src/main.tsx');
+  /** Every name a file imports from a module, types included. */
+  const namesFrom = (file: string, module: RegExp) =>
+    [...code(file).matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'([^']+)'/g)]
+      .filter(([, , from]) => module.test(from))
+      .flatMap(([, names]) => names.split(',').map((name) => name.trim().replace(/^type\s+/, '')).filter(Boolean))
+      .sort();
 
-  it('only the local storage layer uses the presentation code', () => {
-    const users = app.filter((file) => !file.startsWith('src/presentation/') && reaches(file));
-    expect(users.sort()).toEqual(['src/data/local/idb-store.ts', 'src/data/local/presentations.ts', 'src/data/local/schema.ts', 'src/data/local/store.ts']);
+  it('has screens to check', () => {
+    expect(screens.length).toBeGreaterThan(5);
   });
 
-  it('no page, component, route or provider imports it', () => {
-    const screens = app.filter((file) => /^src\/(pages|components|data\/[^/]+\.tsx?$)/.test(file) || file === 'src/App.tsx' || file === 'src/main.tsx');
-    expect(screens.length).toBeGreaterThan(5);
-    for (const file of screens) {
-      expect(reaches(file), `${file} must not import presentation code in PR 10a`).toBe(false);
-      expect(code(file), `${file} must not call the size-checked backup yet`).not.toMatch(/exportBackupChecked|updatePresentation|continuePresentation/);
-    }
+  it('besides the local storage layer, only the Classes page uses presentation code', () => {
+    const users = app.filter((file) => !file.startsWith('src/presentation/') && reaches(file));
+    expect(users.sort()).toEqual([
+      'src/data/local/idb-store.ts',
+      'src/data/local/presentations.ts',
+      'src/data/local/schema.ts',
+      'src/data/local/store.ts',
+      'src/pages/ClassesPage.tsx',
+    ]);
+  });
+
+  it('the Classes page takes exactly two things from it: the restore preview, and wording about backups', () => {
+    const file = 'src/pages/ClassesPage.tsx';
+    expect(importsOf(file).filter((from) => /(^|\/)presentation\//.test(from) || /(^|\/)presentations$/.test(from)).sort()).toEqual([
+      '../data/local/presentations',
+      '../presentation/describe',
+    ]);
+    // Reads only. Nothing here can create, draw, run or continue a presentation.
+    expect(namesFrom(file, /(^|\/)presentations$/)).toEqual(['restoreImpact']);
+    expect(namesFrom(file, /(^|\/)presentation\/describe$/)).toEqual(['BACKUP_CONTAINS_ORDER', 'holdsUnrevealedOrder']);
+  });
+
+  it('no screen can change presentation data', () => {
+    const writes =
+      /updatePresentation|continuePresentation|performAction|createDraw|drawTheOrder|changeDraft|renameDraw|discardDraft|setStudentPresenting|continueInNewClass|finishMoving|reopenPresentations/;
+    for (const file of screens) expect(code(file), `${file} must not change presentation data in this release`).not.toMatch(writes);
+  });
+
+  it('only the Classes page makes backups, and it uses the size-checked one', () => {
+    const makers = screens.filter((file) => /\bexportBackup(Checked)?\b/.test(code(file)));
+    expect(makers).toEqual(['src/pages/ClassesPage.tsx']);
+    expect(code('src/pages/ClassesPage.tsx')).toMatch(/\bexportBackupChecked\(/);
+    // The unchecked export could hand over a file too large to restore.
+    expect(code('src/pages/ClassesPage.tsx')).not.toMatch(/\bexportBackup\(/);
   });
 
   it('there is no route for it', () => {

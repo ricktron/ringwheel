@@ -15,21 +15,25 @@
 import {
   ContinuationChangedError,
   ContinuationConflictError,
+  continuationStatus,
   continueInNewClass,
   finishMoving,
   performAction,
   presentationTokenOf,
   reopenPresentations,
+  usageOf,
 } from '../../src/data/local/presentations';
 import { createWorkspace, type Workspace } from '../../src/data/local/schema';
-import { StoreConflictError, type WorkspaceStore } from '../../src/data/local/store';
+import { StoreConflictError, StoreMissingError, type WorkspaceStore } from '../../src/data/local/store';
 import { addStudents, applyRecoveryPoint, deleteWorkspace, exportBackup, removeStudent, seenClasses, updateStudent } from '../../src/data/local/workspaces';
 import { markMoved } from '../../src/presentation/eligibility';
-import { PresentationError } from '../../src/presentation/types';
+import { act } from '../../src/presentation/actions';
+import { PresentationCapacityError, presentationFileBytes } from '../../src/presentation/capacity';
+import { PRESENTATION_LIMITS, PresentationError } from '../../src/presentation/types';
 import { PresentationInvalidError, PresentationMovedError, validatePresentation } from '../../src/presentation/validate';
 import { sampleSpins } from '../local/fixtures';
-import { DAY, T0 } from './random-actions';
-import { check, drawIn, makeClass, now, refused, revealNext, same, snapshot, startDraw, tokenNow, type Scenario, type Tabs } from './scenarios';
+import { DAY, T0, rosterOf } from './random-actions';
+import { check, drawIn, makeClass, nearlyFull, now, refused, revealNext, same, snapshot, startDraw, tokenNow, type Scenario, type Tabs } from './scenarios';
 
 /** The step that freezes the old class. (`updatePresentation` is where a two-step version would do it.) */
 const FREEZE_STEPS = ['continuePresentation', 'updatePresentation'];
@@ -423,6 +427,110 @@ export const continuationScenarios: Scenario[] = [
       check(done.source.presentation!.movedTo?.classId === 'new-class' && same(await now(b, id), done.source), 'the old class is stored as returned');
       check(done.created !== null && same(await now(b, 'new-class'), done.created), 'the new class is stored as returned');
       check(done.created.schemaVersion === 2 && done.created.presentation!.rev === 1 && done.created.presentation!.epoch.length > 0 && done.created.presentation!.epoch !== current.presentation!.epoch, 'with schema 2, revision 1 and a lineage id of its own');
+    },
+  },
+  {
+    id: 'X13',
+    name: 'the continuation status is told from reads alone: each of its five answers is right, it agrees with what the actions then do, and it never writes',
+    async run(open) {
+      const { a, b, id, waiting } = await midDraw(open);
+      /** Only reading is possible through this. Any write would be a missing function. */
+      const readOnly = { getWorkspace: (classId: string) => a.getWorkspace(classId) };
+      const status = async () => {
+        const before = await snapshot(a);
+        const answer = await continuationStatus(readOnly, id);
+        check((await snapshot(a)) === before, `asking for the status (${answer.state}) changed storage`);
+        return answer;
+      };
+
+      check(same(await status(), { state: 'not_continued' }), 'a class that was never continued says so');
+      const plain = await makeClass(a, { name: 'No presentations at all' });
+      check(same(await continuationStatus(readOnly, plain.id), { state: 'not_continued' }), 'so does a class with no presentation data');
+      await refused(continuationStatus(readOnly, 'no-such-class'), StoreMissingError, 'the status of a class that is not here');
+
+      // Continued, and the new class is here.
+      const at = new Date('2026-12-01T16:00:00.000Z');
+      const result = await continueInNewClass(a, id, await tokenNow(a, id), { today: DAY, now: at });
+      const made = await now(a, result.destinationId);
+      check(
+        same(await status(), { state: 'continued', on: DAY, at: at.toISOString(), destination: { id: made.id, name: made.name } }),
+        'after continuing, it names the new class and the day'
+      );
+      check(same(await continuationStatus(readOnly, made.id), { state: 'not_continued' }), 'the new class itself is not "continued elsewhere"');
+
+      // The new class is deleted. The old class has not changed.
+      const point = await deleteWorkspace(a, made.id, (await seenClasses(a))[made.id]);
+      const missing = await status();
+      check(same(missing, { state: 'missing_unchanged', on: DAY, at: at.toISOString(), destinationId: made.id, canReopen: true }), `expected "missing, unchanged", got ${JSON.stringify(missing)}`);
+      // It agrees with the action: asking for the class again creates it, with no extra permission.
+      check((await finishMoving(b, id)).created, '"create it again" works when the status says the class is unchanged');
+      check((await status()).state === 'continued', 'and the status then says continued');
+
+      // Deleted again, and this time the old class's roster changes.
+      await deleteWorkspace(a, made.id, (await seenClasses(a))[made.id]);
+      await removeStudent(b, await now(b, id), waiting);
+      const changed = await status();
+      check(same(changed, { state: 'missing_changed', on: DAY, at: at.toISOString(), destinationId: made.id, canReopen: true }), `expected "missing, changed", got ${JSON.stringify(changed)}`);
+      await refused(finishMoving(b, id), ContinuationChangedError, 'recreating silently when the status says the class changed');
+
+      // Something else takes the id.
+      const other = { ...createWorkspace('Unrelated class', new Date(T0)), id: made.id };
+      await b.createWorkspace(other);
+      const blocked = await status();
+      check(same(blocked, { state: 'blocked', on: DAY, at: at.toISOString(), other: { id: made.id, name: 'Unrelated class' }, canReopen: true }), `expected "blocked", got ${JSON.stringify(blocked)}`);
+      await refused(finishMoving(b, id, { acceptCurrentClass: true }), ContinuationConflictError, 'creating over the other class');
+      // "Reopen" is offered, and works.
+      const reopened = await reopenPresentations(a, id, await tokenNow(a, id));
+      check(reopened.presentation!.movedTo === null && (await status()).state === 'not_continued', 'after reopening, the class is not continued');
+      check(point !== null, 'the first deletion left a recovery copy');
+    },
+  },
+  {
+    id: 'X14',
+    name: 'on a full class whose new class is missing, the status says truthfully whether reopening will work, and "create it again" works',
+    heavy: true,
+    async run(open) {
+      const { a } = await open();
+      const { budgetBytes, reserveBytes } = PRESENTATION_LIMITS;
+      // As full as an ordinary write can make it: one more event would not fit outside the reserve.
+      let data = nearlyFull(budgetBytes - reserveBytes);
+      const first = data.draws[0].sequence[0];
+      let filled = data.draws[0];
+      for (let i = 0; i < 400; i++) {
+        const absent = filled.absences.some((x) => x.entry === first && x.date === DAY);
+        const next = act(filled, { type: absent ? 'present' : 'absent', entry: first }, { roster: rosterOf(8), inactive: [], today: DAY, at: T0 });
+        if (presentationFileBytes({ ...data, draws: [next] }) > budgetBytes - reserveBytes) break;
+        filled = next;
+      }
+      // Stored the way the app always stores it: in the canonical form the write gate and a restore both produce.
+      const canonical = validatePresentation({ ...data, draws: [filled] });
+      check(canonical.ok, 'the prepared class is valid');
+      data = canonical.value;
+      const students = rosterOf(8).map((s) => ({ id: s.id, name: s.name, email: '', active: true, createdAt: T0 }));
+      const cls: Workspace = { ...createWorkspace('Full class', new Date(T0)), id: 'full-class', schemaVersion: 2, rev: 2, students, presentation: data };
+      await a.putBundles([{ workspace: cls, spins: [] }]);
+      check(usageOf(await now(a, cls.id)).level !== 'ok', 'the class is nearly full');
+
+      const result = await continueInNewClass(a, cls.id, await tokenNow(a, cls.id), { today: DAY });
+      await a.replaceClasses({ remove: [{ id: result.destinationId, expected: (await seenClasses(a))[result.destinationId], recover: false }], put: [] });
+      const status = await continuationStatus(a, cls.id);
+      check(status.state === 'missing_unchanged', `expected "missing, unchanged", got ${JSON.stringify(status)}`);
+
+      // "Create it again" works however full the class is.
+      check((await finishMoving(a, cls.id)).created, 'creating the class again works');
+      await a.replaceClasses({ remove: [{ id: result.destinationId, expected: (await seenClasses(a))[result.destinationId], recover: false }], put: [] });
+
+      // Whatever the status says about reopening is what then happens. A screen must never offer a choice that will be refused.
+      const before = JSON.stringify(await now(a, cls.id));
+      const reopened = await reopenPresentations(a, cls.id, await tokenNow(a, cls.id)).then(
+        () => true,
+        (err: unknown) => {
+          check(err instanceof PresentationCapacityError, `reopening failed for the wrong reason: ${String(err)}`);
+          return false;
+        }
+      );
+      check(reopened === status.canReopen, `the status said canReopen=${String(status.canReopen)} but reopening ${reopened ? 'worked' : 'was refused'}`);
+      if (!reopened) check(JSON.stringify(await now(a, cls.id)) === before, 'a refused reopen changes nothing');
     },
   },
 ];

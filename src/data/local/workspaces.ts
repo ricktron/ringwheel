@@ -253,6 +253,60 @@ export async function exportBackupChecked(store: WorkspaceStore, ids?: string[],
   return { backup, text, measure };
 }
 
+/** Said wherever a CSV export is offered beside a backup that could not be made. */
+export const CSV_IS_NOT_A_BACKUP =
+  'The spin history and roster CSV exports still work, but they are not a backup. RingWheel cannot restore from them, and they do not include settings, ring weights or presentation draws.';
+
+export interface BackupRefusal {
+  /** False when at least one class has no complete, restorable backup available at all. */
+  completeBackupAvailable: boolean;
+  headline: string;
+  detail: string[];
+  /** Classes whose own backup is too large to restore. */
+  tooLarge: string[];
+  /** Classes that can each be backed up on their own. */
+  fits: string[];
+}
+
+/**
+ * What to tell the teacher when no backup file was made.
+ *
+ * Two different situations, never to be confused: every class can still be
+ * backed up on its own (a complete backup is available, in several files), or
+ * a class is too large by itself (no complete, restorable backup of that class
+ * is available, and a CSV export is not a substitute).
+ */
+export function describeBackupRefusal(measure: BackupMeasure): BackupRefusal {
+  const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
+  const quoted = (list: { name: string }[]) => list.map((c) => `"${c.name}"`).join(', ');
+  const tooLarge = measure.classes.filter((c) => !c.restorable);
+  const fits = measure.classes.filter((c) => c.restorable);
+  const limit = `RingWheel can restore at most ${mb(measure.limit)} MB in one file`;
+  if (tooLarge.length === 0) {
+    return {
+      completeBackupAvailable: true,
+      headline: 'No backup file was made. Nothing in your classes changed.',
+      detail: [
+        `These ${measure.classes.length} classes together would make a file of ${mb(measure.bytes)} MB, and ${limit}.`,
+        'A complete, restorable backup of every class is still available: back up each class on its own. Each one fits.',
+      ],
+      tooLarge: [],
+      fits: fits.map((c) => c.name),
+    };
+  }
+  return {
+    completeBackupAvailable: false,
+    headline: `No complete, restorable backup is available for ${quoted(tooLarge)}. No file was made. Nothing in your classes changed.`,
+    detail: [
+      ...tooLarge.map((c) => `The backup of "${c.name}" would be ${mb(c.bytes)} MB, and ${limit}.`),
+      CSV_IS_NOT_A_BACKUP,
+      ...(fits.length > 0 ? [`These classes can each still be backed up on their own: ${quoted(fits)}.`] : []),
+    ],
+    tooLarge: tooLarge.map((c) => c.name),
+    fits: fits.map((c) => c.name),
+  };
+}
+
 /** Give a class and all of its spins fresh ids, so it can sit beside the original. */
 function withNewIds(bundle: WorkspaceBundle, name: string): WorkspaceBundle {
   const workspaceId = newId();

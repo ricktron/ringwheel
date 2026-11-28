@@ -197,6 +197,10 @@ Presentation Draw (logic and storage in place, screens not yet built; see "Prese
 - isUntouchedStarter must stay false for any class with a field beyond the ten original ones.
 - tests/compat/baseline-a785855/ is a frozen copy of the pre-feature storage code. Never edit it (checksums are pinned) and never import it from src/. It is how rollback is proven.
 - Size limits are measured in real backup-file bytes. Use exportBackupChecked when wiring a backup button, so a file too large to restore is refused instead of produced.
+- Backups: a file too large to restore is never handed over. When no complete, restorable backup of a class is available, say so in those words. Never call a CSV export a backup, a partial backup or an alternative to one.
+- Words for presentation screens come from src/presentation/describe.ts, so the record, the buttons and the status lines agree. It prints only names the caller passes in.
+- Projector safety: only the default Run view may be described as fit for mirroring. Any screen that shows unrevealed names must carry the teacher-only warning and must never be called projector-safe.
+- Until the teacher console exists, no page may change presentation data. The Classes page may only read (restoreImpact) and use backup wording. tests/repo/presentation-hygiene.test.ts lists exactly what is allowed.
 
 Anything that deletes or replaces a local class goes through WorkspaceStore.replaceClasses (or clearAll with the classes the page showed), with the fingerprint of what the teacher was looking at. Do not add a path that reads a class in one step and removes it in another: a spin logged from a second tab in between would be lost (see "Destructive actions and other tabs" in docs/LOCAL_MODE.md).
 

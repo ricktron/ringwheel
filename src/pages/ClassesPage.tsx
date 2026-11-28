@@ -5,9 +5,11 @@ import { ApiStatusIndicator } from '../components/ApiStatusIndicator';
 import { StorageBadge } from '../components/StorageBadge';
 import { useData } from '../data/context';
 import { parseRosterCsv, planRosterImport, rosterToCsv, sameStudent, spinsToCsv, type RosterImportPlan } from '../data/local/csv';
+import { restoreImpact } from '../data/local/presentations';
 import { LIMITS, parseBackupText, type BackupFile, type LocalStudent, type Workspace } from '../data/local/schema';
 import { stampOf, type RecoveryPoint } from '../data/local/store';
 import {
+  BackupTooLargeError,
   addStudents,
   addWorkspace,
   applyRecoveryPoint,
@@ -16,16 +18,19 @@ import {
   confirmBackup,
   deleteWorkspace,
   describeBackup,
-  exportBackup,
+  describeBackupRefusal,
+  exportBackupChecked,
   isUntouchedStarter,
   removeStudent,
   renameWorkspace,
   restoreBackup,
   updateStudent,
+  type BackupRefusal,
   type BackupStatus,
   type SeenClasses,
 } from '../data/local/workspaces';
 import { saveActiveWorkspaceId } from '../data/mode';
+import { BACKUP_CONTAINS_ORDER, holdsUnrevealedOrder } from '../presentation/describe';
 
 type Notice = { text: string; isError: boolean } | null;
 
@@ -53,6 +58,12 @@ function download(filename: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+/** Shown in the restore preview only for a class that has presentation draws, so other files read exactly as before. */
+const drawCount = (workspace: Workspace): string => {
+  const count = workspace.presentation?.draws.length ?? 0;
+  return count > 0 ? `, ${plural(count, 'presentation draw')}` : '';
+};
 const fileSafe = (name: string): string => name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'class';
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -82,6 +93,8 @@ export const ClassesPage = () => {
 
   /** A backup file handed to the browser that the teacher has not yet said they have. */
   const [pendingBackup, setPendingBackup] = useState<PendingBackup | null>(null);
+  /** Set when a backup was asked for and no file was made, with the reason. Stays until the next attempt. */
+  const [backupRefusal, setBackupRefusal] = useState<BackupRefusal | null>(null);
   const [restoreFile, setRestoreFile] = useState<{ name: string; backup: BackupFile } | null>(null);
   const [restoreErrors, setRestoreErrors] = useState<string[]>([]);
 
@@ -259,14 +272,24 @@ export const ClassesPage = () => {
   const handleBackup = (ids: string[] | undefined, label: string) =>
     run(async () => {
       setPendingBackup(null);
-      const backup = await exportBackup(store, ids);
+      setBackupRefusal(null);
+      let checked;
+      try {
+        // Measured as the real file. A backup too large to restore is never handed over as if it were one.
+        checked = await exportBackupChecked(store, ids);
+      } catch (err) {
+        if (!(err instanceof BackupTooLargeError)) throw err;
+        setNotice(null);
+        setBackupRefusal(describeBackupRefusal(err.measure));
+        return;
+      }
       const filename = `ringwheel-backup-${fileSafe(label)}-${today()}.json`;
       try {
-        download(filename, JSON.stringify(backup, null, 2), 'application/json');
+        download(filename, checked.text, 'application/json');
       } catch (err) {
         throw new Error(`The browser did not accept the download, so no backup was recorded (${describeError(err)}). Nothing in your classes changed.`);
       }
-      setPendingBackup({ backup, filename });
+      setPendingBackup({ backup: checked.backup, filename });
     });
 
   const handleBackupConfirmed = () => {
@@ -362,6 +385,13 @@ export const ClassesPage = () => {
       .map((candidate) => candidate.id)
   );
   const restoreMatches = restoreFile ? restoreFile.backup.workspaces.filter((bundle) => existingIds.has(bundle.workspace.id)) : [];
+  // Presentation draws that "Replace" would leave only in the recovery copy. Said before the button is pressed.
+  // The class is named as it is called in this browser, which is the one the teacher would lose sight of.
+  const drawsAtStake = restoreFile
+    ? restoreImpact(restoreFile.backup, workspaces)
+        .filter((item) => existingIds.has(item.id) && item.drawsLeftOnlyInRecoveryCopy > 0)
+        .map((item) => ({ ...item, name: workspaces.find((candidate) => candidate.id === item.id)?.name ?? item.name }))
+    : [];
   const activeCount = workspace.students.filter((student) => student.active).length;
 
   return (
@@ -698,6 +728,17 @@ export const ClassesPage = () => {
           </button>
         </div>
 
+        {backupRefusal && (
+          <div className="mt-3 rounded-lg border-2 border-bad bg-bad/10 p-3" role="alert" data-testid="backup-refused">
+            <p className="font-bold text-bad">{backupRefusal.headline}</p>
+            <ul className="mt-1 list-disc pl-6 text-sm">
+              {backupRefusal.detail.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {pendingBackup && (
           <div className="mt-3 rounded-lg border-2 border-sun bg-sun/10 p-3" role="status" data-testid="backup-confirm">
             <p className="font-bold">Did the backup file save?</p>
@@ -706,6 +747,11 @@ export const ClassesPage = () => {
               your browser. It cannot see whether the browser actually saved it: a download can be blocked or cancelled.
               Check your downloads folder, then answer. Until you do, no backup is recorded.
             </p>
+            {pendingBackup.backup.workspaces.some((bundle) => holdsUnrevealedOrder(bundle.workspace.presentation)) && (
+              <p className="mt-1 text-sm font-semibold" data-testid="backup-order-warning">
+                {BACKUP_CONTAINS_ORDER}
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className="btn btn-primary" onClick={handleBackupConfirmed} disabled={busy} data-testid="backup-confirm-yes">
                 Yes, I have the file
@@ -746,6 +792,7 @@ export const ClassesPage = () => {
               {restoreFile.backup.workspaces.map((bundle) => (
                 <li key={bundle.workspace.id}>
                   {bundle.workspace.name}: {bundle.workspace.students.length} students, {bundle.spins.length} spins
+                  {drawCount(bundle.workspace)}
                   {existingIds.has(bundle.workspace.id) ? ' (this class already exists in this browser)' : ''}
                 </li>
               ))}
@@ -767,6 +814,17 @@ export const ClassesPage = () => {
               <p className="mt-2 text-sm text-ink-dim">
                 Replacing keeps a copy of the current version under Recovery, so it can be undone.
               </p>
+            )}
+            {drawsAtStake.length > 0 && (
+              <ul className="mt-2 list-disc rounded-lg border-2 border-sun bg-sun/10 p-3 pl-8 text-sm" data-testid="restore-draws-warning">
+                {drawsAtStake.map((item) => (
+                  <li key={item.id}>
+                    "{item.name}" has {plural(item.drawsLeftOnlyInRecoveryCopy, 'presentation draw')} in this browser that{' '}
+                    {item.drawsLeftOnlyInRecoveryCopy === 1 ? 'is' : 'are'} not in the file. If you replace it,{' '}
+                    {item.drawsLeftOnlyInRecoveryCopy === 1 ? 'it' : 'they'} will be kept in the recovery copy, and can be put back from Recovery.
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}

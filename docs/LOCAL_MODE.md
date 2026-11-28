@@ -167,7 +167,7 @@ Everything is on the Classes page.
 
 | Action | What it does |
 | --- | --- |
-| Back up a class / all classes | Hands the browser one JSON file with the complete roster, settings and spin history, then asks whether the file saved |
+| Back up a class / all classes | Hands the browser one JSON file with the complete roster, settings and spin history, then asks whether the file saved. The file is measured first. If it would be larger than RingWheel can restore (25 MB), no file is made and the page says why (see "Backup size"). |
 | Restore > Add | Adds the classes in the file. Nothing already in the browser is changed. A class that already exists is added beside it as a copy. |
 | Restore > Replace | Replaces a class with the same id. A copy of the replaced version is kept under Recovery as part of the same step. Refused if the class changed in another tab after the page showed it. |
 | Recovery > Put it back | Undoes a delete or a replace. The undo is itself undoable. |
@@ -236,9 +236,11 @@ is not remembered across a reload. That belongs to Presentation Draw (PR #10).
 
 ## Presentation Draw storage
 
-Status: logic and storage only (PR 10a). **There is no screen, route or link for it yet**, and
-nothing a teacher can do in this build creates presentation data. The screens are PR 10b. This
-section is the contract PR 10b builds on.
+Status: logic and storage (PR 10a), plus Classes-page safety (PR 10b-1). **There is no
+Presentations screen, route or link yet**, and nothing a teacher can do in this build creates
+presentation data. The Classes page uses this code for two things only: the restore preview
+and the size-checked backup. The teacher console is PR 10b-2 and the student display is
+PR 10b-3. This section is the contract they build on.
 
 Presentation Draw puts a class into a random speaking order for an assignment and tracks who
 has presented. It is separate from the Ecology wheel: it does not change the spin engine, the
@@ -249,7 +251,8 @@ student queue or the "In queue" checkbox, and decisions D1 to D11 are untouched.
 | Path | What it is |
 | --- | --- |
 | `src/presentation/` | Pure logic: draw, eligibility, actions, replay, schedule, capacity, validation. No network, storage, clock or randomness of its own (enforced by `tests/repo/presentation-hygiene.test.ts`). |
-| `src/data/local/presentations.ts` | The operations a screen will call. Each is one stale-safe write. |
+| `src/data/local/presentations.ts` | The operations a screen will call. Each write is one stale-safe step. `continuationStatus` and `restoreImpact` only read. |
+| `src/presentation/describe.ts` | Every label and sentence: statuses, the fixed reasons, one sentence per event, the capacity line, what to offer after a continuation, and the projector wording. Pure. It prints only names the caller hands it. |
 | `src/data/local/store.ts`, `idb-store.ts` | `updatePresentation`, the only way presentation data is changed. |
 | `tests/compat/baseline-a785855/` | Frozen copy of the storage code as it shipped before this feature. Test-only. Never edit, never import from `src/`. |
 
@@ -400,9 +403,24 @@ Nothing is ever deleted to make room. A full class is continued in a new one:
   held until a date, absent today, skipped, exclusions, schedule) and starts its own class log
   consistent with the copied eligibility. It does not copy the old class's marker.
 - A carried draw's snapshot holds that state itself, so it replays without the old class.
-- The two rules above guarantee a full class can always be continued: the marker always fits in
-  the reserve, and the continuation is never larger than half the budget. Property-tested
-  (`Q13`, "the largest valid classes can always be continued").
+- The two rules above are meant to guarantee a full class can always be continued: the marker
+  fits in the reserve, and the continuation is never larger than half the budget.
+  Property-tested (`Q13`, "the largest valid classes can always be continued").
+- **Known defect, found 2026-11-28, not yet fixed.** Reopening is allowed on a full class,
+  because a reopening makes the record slightly smaller than it was while continued. Each
+  "continue, lose the new class, reopen" round still leaves about 380 bytes behind in the
+  reserve. Measured on a class at the limit: after 43 such rounds the reserve is used up and
+  "Continue in a new class" is refused. Nothing is lost and the record stays readable, but
+  that class's presentations could then no longer be continued. It takes 43 deliberate rounds
+  on a class that is already full, and no screen offers reopening yet. The intended rule is
+  that a full class cannot be reopened. Fixing it changes a capacity rule, so it needs its own
+  reviewed change.
+- **Asking where a class stands.** `continuationStatus(store, classId)` reads and never writes.
+  It answers one of: not continued; continued (with the new class); new class missing and this
+  class unchanged; new class missing and this class changed; another class is in the way. It
+  also says whether reopening would be accepted, by trying it without storing anything. A
+  screen shows the choices from this, and whatever the teacher picks is checked again inside
+  its own storage step.
 
 ### Backup size
 
@@ -413,12 +431,57 @@ classes" it reports whether each class fits on its own, so the teacher can back 
 at a time. Under the limit the text is exactly what `exportBackup` plus
 `JSON.stringify(backup, null, 2)` has always produced.
 
-The Classes page still calls `exportBackup` in this build. Switching it to the checked version,
-with the wording for the refusal, is PR 10b.
+The Classes page uses the checked export for both backup buttons (PR 10b-1). When no file is
+made it says which of two different situations applies (`describeBackupRefusal`):
 
-Known and unchanged: one class can pass 25 MB through spin history alone (roughly 45,000
-spins). That was already true before this feature. `exportBackupChecked` names the class
-instead of producing the file; splitting one class's history across files is not designed.
+| Situation | What the page says |
+| --- | --- |
+| The classes fit one at a time but not together | No file was made. A complete, restorable backup of every class is still available: back up each class on its own. |
+| One class is too large by itself | **No complete, restorable backup is available for that class.** No file was made. The CSV exports still work, but they are not a backup: RingWheel cannot restore from them, and they do not include settings, ring weights or presentation draws. |
+
+Rules for anyone changing this page:
+
+- A file too large to restore is never handed over as if it were a backup.
+- A CSV export is never called a backup, a partial backup, or an alternative to one.
+- Nothing is recorded as backed up unless a restorable file was made and the teacher confirmed
+  they have it.
+
+Known limit, accepted for now by the owner: one class can pass 25 MB through spin history
+alone (roughly 45,000 spins). That was already true before this feature. Such a class has no
+complete, restorable backup until its history can be split across files, which is not
+designed. The page says so in those words.
+
+### Restore preview
+
+Each class line in the preview shows its presentation draws when the file holds any. A file
+with none reads exactly as it did before. When "Replace" would swap a class that has draws
+for a file version that lacks some of them, the preview says so before the button is pressed,
+naming the class as it is called in this browser, and says they will be kept in the recovery
+copy. The preview speaks in counts. It never shows a student's name.
+
+When a backup includes an order that the class has not been shown, the "did the file save?"
+prompt adds: "A backup of a class with an unfinished draw contains the order."
+
+### Decisions for the screens (owner, 2026-11-28)
+
+These bind PR 10b-2 and PR 10b-3.
+
+| ID | Decision |
+| --- | --- |
+| B1 | Three pull requests: Classes-page safety, teacher console, student display. |
+| B2 | Keyboard shortcuts are off by default, with a visible switch. |
+| B3 | A backup too large to restore is refused, and the page discloses that no complete, restorable backup is available. A partial export is never presented as an equivalent. |
+| B4 | If the new class is gone and the old class has changed, "create it from this class as it is now" is offered behind a confirmation. |
+| B5 | The console shows counts and reasons for passed-over students, not their names. |
+| B6 | Random ids may appear in the web address. Names never do. |
+| B7 | Capacity stays at 2 MiB per class. |
+| B8 | The third PR may propose Master Guide v1.2 text. That text is not approved in advance, and D1 to D11 are not changed. |
+
+**Projector safety.** Only the default Run view is treated as fit for routine mirroring. A
+teacher screen that shows names that have not been revealed (the record, Peek) carries the
+explicit warning in `TEACHER_ONLY_WARNING` and is never described as projector-safe. The other
+teacher screens are not described as fit for the projector either. `PRESENT_SCREENS` in
+`describe.ts` is the list, and a test fails if a second screen is marked fit for mirroring.
 
 ### Display privacy
 

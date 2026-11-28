@@ -1404,7 +1404,7 @@ await step('presentation draws and rollback to the older build hold against the 
   // The rows the plan marks for a real browser, and the rest of the rollback rows.
   const ran = new Set([...outcome.storage, ...outcome.rollback].map((result) => result.id));
   // X1 to X12: a continuation is one coherent snapshot, survives interruption, and is never duplicated or overwritten.
-  const continuation = ['X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10', 'X11', 'X12'];
+  const continuation = ['X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10', 'X11', 'X12', 'X13'];
   for (const id of ['C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'K1', 'K2', 'K6', 'K7', 'K10', 'K11', 'K13', 'K14', 'S2', 'S9', 'S10', 'S12', ...continuation]) {
     assert.ok(ran.has(id), `${id} did not run in the browser`);
   }
@@ -1502,6 +1502,301 @@ await step('switching to Connected Mode is explicit and copies nothing in either
 });
 
 await local.close();
+
+// ===========================================================================
+// Classes-page safety for presentation data (PR 10b-1). A browser profile of
+// its own, so nothing above is disturbed. There is still no Presentations
+// screen: draws are placed in storage by the same service functions a screen
+// will call, and the Classes page is driven for real.
+// ===========================================================================
+const safety = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', acceptDownloads: true });
+const safetyRequests = [];
+safety.on('request', (req) => safetyRequests.push(req.url()));
+const sp = await safety.newPage();
+const sp2 = await safety.newPage();
+const safetyErrors = [];
+for (const tab of [sp, sp2]) tab.on('pageerror', (err) => safetyErrors.push(err.message));
+await sp.bringToFront();
+const spList = () => sp.getByTestId('class-list').locator('li');
+const spNotice = (pattern) => sp.getByTestId('classes-notice').getByText(pattern).waitFor({ timeout: 15000 });
+/** Run storage code inside a page, against the app's own database, exactly as another tab of the app would. */
+const inApp = (tab, fn, arg) => tab.evaluate(fn, arg);
+const DRAFT_STARTER = async () => {
+  const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+  const { createDraw, presentationTokenOf } = await import('/src/data/local/presentations.ts');
+  const store = await IndexedDbStore.open(indexedDB);
+  const starter = await store.getWorkspace('default-class');
+  const count = starter.presentation?.draws.length ?? 0;
+  await createDraw(store, starter.id, presentationTokenOf(starter), `Biome talks ${count + 1}`, { id: `draft-${count + 1}` });
+  store.close();
+};
+const STARTER_DRAFTS = async () => {
+  const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+  const store = await IndexedDbStore.open(indexedDB);
+  const classes = await store.listWorkspaces();
+  const recovery = await store.listRecoveryPoints();
+  store.close();
+  const drafts = (workspace) => (workspace.presentation?.draws ?? []).map((draw) => draw.id).sort();
+  return {
+    classes: classes.map((workspace) => ({ id: workspace.id, name: workspace.name, drafts: drafts(workspace) })),
+    recovery: recovery.map((point) => point.bundles.map((bundle) => ({ id: bundle.workspace.id, drafts: drafts(bundle.workspace) }))),
+  };
+};
+const plainBackup = (id, name) =>
+  JSON.stringify({
+    format: 'ringwheel-backup',
+    formatVersion: 1,
+    exportedAt: '2026-11-20T00:00:00.000Z',
+    workspaces: [
+      {
+        workspace: {
+          id,
+          schemaVersion: 1,
+          name,
+          createdAt: '2026-11-01T00:00:00.000Z',
+          updatedAt: '2026-11-01T00:00:00.000Z',
+          rev: 3,
+          students: [{ id: 'k1', name: 'Kit Fictional', email: '', active: true, createdAt: '2026-11-01T00:00:00.000Z' }],
+          settings: [],
+          rings: [],
+          lastBackupAt: null,
+        },
+        spins: [],
+      },
+    ],
+  });
+
+await step('two tabs: a presentation draft made in the starter class from another tab is never lost to a restore from this tab', async () => {
+  // This tab shows the automatic first class while it is still empty.
+  await sp.goto(`${app.url}/classes`);
+  await spList().filter({ hasText: 'My class' }).waitFor();
+  assert.equal(await spList().count(), 1);
+
+  // Another tab of the app then puts a presentation draft in it.
+  await sp2.goto(`${app.url}/classes`);
+  await sp2.getByTestId('class-list').waitFor();
+  await inApp(sp2, DRAFT_STARTER);
+
+  // Restore a file that holds a class with the starter's own id. To this tab the starter still looks empty,
+  // so only "Add" is offered. The starter is not stepped aside: it is kept, and the file's class is added beside it.
+  await sp.getByTestId('restore-file').setInputFiles(asFile('older.json', plainBackup('default-class', 'Older copy')));
+  await sp.getByTestId('restore-preview').getByText('Older copy: 1 students, 0 spins').waitFor();
+  assert.equal(await sp.getByTestId('restore-replace').count(), 0, 'Replace was offered over a class this tab believed empty');
+  await sp.getByTestId('restore-add').click();
+  await spNotice(/Restore finished\. Added: Older copy\./);
+  let state = await inApp(sp, STARTER_DRAFTS);
+  assert.deepEqual(state.classes.map((c) => [c.name, c.drafts]).sort(), [['My class', ['draft-1']], ['Older copy', []]], 'the starter and its draft were not kept');
+  assert.notEqual(state.classes.find((c) => c.name === 'Older copy').id, 'default-class', 'the file\'s class should be a copy with its own id');
+  assert.deepEqual(state.recovery, [], 'nothing was replaced, so there should be no recovery copy');
+
+  // Now this tab knows the starter holds something, so Replace is offered, with the warning about the draft.
+  await sp.getByTestId('restore-file').setInputFiles(asFile('older.json', plainBackup('default-class', 'Older copy of the starter')));
+  await sp.getByTestId('restore-preview').getByText('Older copy of the starter: 1 students, 0 spins (this class already exists in this browser)').waitFor();
+  assert.equal(
+    (await sp.getByTestId('restore-draws-warning').innerText()).trim(),
+    '"My class" has 1 presentation draw in this browser that is not in the file. If you replace it, it will be kept in the recovery copy, and can be put back from Recovery.'
+  );
+
+  // The other tab adds a second draft while this tab is looking at that preview.
+  await inApp(sp2, DRAFT_STARTER);
+  await sp.getByTestId('restore-replace').click();
+  await spNotice(/"My class" changed in another tab or window after this page last showed it\. Nothing was deleted or replaced\./);
+  state = await inApp(sp, STARTER_DRAFTS);
+  assert.deepEqual(state.classes.find((c) => c.id === 'default-class').drafts, ['draft-1', 'draft-2'], 'a refused replace changed the starter');
+  assert.deepEqual(state.recovery, [], 'a refused replace left a recovery copy');
+  // The page now shows the current version: the warning counts both drafts.
+  await sp.getByTestId('restore-draws-warning').getByText('"My class" has 2 presentation draws in this browser that are not in the file.').waitFor();
+
+  // Having seen that, the teacher goes ahead. Both drafts are in the recovery copy, and "Put it back" restores them.
+  await sp.getByTestId('restore-replace').click();
+  await spNotice(/Replaced: My class\. The previous version is under Recovery below\./);
+  state = await inApp(sp, STARTER_DRAFTS);
+  assert.deepEqual(state.classes.find((c) => c.id === 'default-class').drafts, []);
+  assert.deepEqual(state.recovery, [[{ id: 'default-class', drafts: ['draft-1', 'draft-2'] }]]);
+  await sp.getByTestId('recovery-list').locator('li').first().getByRole('button', { name: 'Put it back' }).click();
+  await spNotice(/Restored: My class\./);
+  state = await inApp(sp, STARTER_DRAFTS);
+  assert.deepEqual(state.classes.find((c) => c.id === 'default-class').drafts, ['draft-1', 'draft-2'], '"Put it back" did not restore the drafts');
+});
+
+let drawClass = null;
+await step('the restore preview counts presentation draws, warns before a replace would leave them only in the recovery copy, and shows no name from an order', async () => {
+  // A class with two drawn orders, one of them under way. Its backup from before the draws existed is the "older file".
+  drawClass = await inApp(sp, async () => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    const { exportBackup, serializeBackup } = await import('/src/data/local/workspaces.ts');
+    const { makeClass, startDraw, revealNext } = await import('/tests/presentation/scenarios.ts');
+    const store = await IndexedDbStore.open(indexedDB);
+    const cls = await makeClass(store, { name: 'Period 4 Ecology', count: 6 });
+    const older = serializeBackup(await exportBackup(store, [cls.id], new Date('2026-11-10T00:00:00.000Z')));
+    const first = await startDraw(store, cls.id, 'Biome talks');
+    await startDraw(store, cls.id, 'Field reports', 'fedcba9876543210');
+    await revealNext(store, cls.id, first);
+    const withDraws = serializeBackup(await exportBackup(store, [cls.id], new Date('2026-12-02T00:00:00.000Z')));
+    const now = await store.getWorkspace(cls.id);
+    store.close();
+    return { id: cls.id, older, withDraws, names: now.students.map((student) => student.name), draws: now.presentation.draws.length };
+  });
+  assert.equal(drawClass.draws, 2);
+  await sp.reload();
+  await spList().filter({ hasText: 'Period 4 Ecology' }).waitFor();
+
+  // The older file has no draws. Replacing would leave both only in the recovery copy, and the page says so first.
+  await sp.getByTestId('restore-file').setInputFiles(asFile('before-the-draws.json', drawClass.older));
+  const preview = sp.getByTestId('restore-preview');
+  await preview.getByText('Period 4 Ecology: 6 students, 0 spins (this class already exists in this browser)').waitFor();
+  assert.equal(
+    (await sp.getByTestId('restore-draws-warning').innerText()).trim(),
+    '"Period 4 Ecology" has 2 presentation draws in this browser that are not in the file. If you replace it, they will be kept in the recovery copy, and can be put back from Recovery.'
+  );
+  // A rendering check: the preview speaks in counts. It shows no student name, so nothing of an order.
+  const previewText = await preview.innerText();
+  for (const name of drawClass.names) assert.ok(!previewText.includes(name), `the restore preview shows a student's name (${name})`);
+
+  await sp.getByTestId('restore-replace').click();
+  await spNotice(/Replaced: Period 4 Ecology\. The previous version is under Recovery below\./);
+  let stored = await inApp(sp, STARTER_DRAFTS);
+  assert.deepEqual(stored.classes.find((c) => c.id === drawClass.id).drafts, [], 'the class should now be the file version, with no draws');
+  assert.equal(stored.recovery[0][0].drafts.length, 2, 'the two draws should be in the newest recovery copy');
+  await sp.getByTestId('recovery-list').locator('li').first().getByRole('button', { name: 'Put it back' }).click();
+  await spNotice(/Restored: Period 4 Ecology\./);
+  stored = await inApp(sp, STARTER_DRAFTS);
+  assert.equal(stored.classes.find((c) => c.id === drawClass.id).drafts.length, 2, '"Put it back" did not restore the draws');
+
+  // A file that does hold the draws: the count is shown on its line, and there is nothing to warn about.
+  await sp.getByTestId('restore-file').setInputFiles(asFile('with-the-draws.json', drawClass.withDraws));
+  await preview.getByText('Period 4 Ecology: 6 students, 0 spins, 2 presentation draws (this class already exists in this browser)').waitFor();
+  assert.equal(await sp.getByTestId('restore-draws-warning').count(), 0, 'a warning was shown although the file holds every draw');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+});
+
+await step('a backup of a class with an unrevealed order says so before the teacher confirms it, and is the same file as before', async () => {
+  await spList().filter({ hasText: 'Period 4 Ecology' }).getByRole('radio').check();
+  const file = await downloadFrom(sp, () => sp.getByRole('button', { name: 'Back up "Period 4 Ecology"' }).click());
+  const confirm = sp.getByTestId('backup-confirm');
+  await confirm.waitFor();
+  assert.equal((await sp.getByTestId('backup-order-warning').innerText()).trim(), 'A backup of a class with an unfinished draw contains the order.');
+  // The warning is words only. The names in the order are in the file, not on the page.
+  const confirmText = await confirm.innerText();
+  for (const name of drawClass.names) assert.ok(!confirmText.includes(name), `the backup prompt shows a student's name (${name})`);
+  const parsed = JSON.parse(file.text);
+  assert.equal(parsed.formatVersion, 2);
+  assert.equal(parsed.workspaces[0].workspace.presentation.draws.length, 2);
+  // Byte for byte what the unchecked export writes, so files stay readable everywhere they were before.
+  const same = await inApp(sp, async (id) => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    const { exportBackup } = await import('/src/data/local/workspaces.ts');
+    const store = await IndexedDbStore.open(indexedDB);
+    const backup = await exportBackup(store, [id]);
+    store.close();
+    return JSON.stringify({ ...backup, exportedAt: '' }, null, 2);
+  }, drawClass.id);
+  assert.equal(JSON.stringify({ ...parsed, exportedAt: '' }, null, 2), same);
+  await sp.getByTestId('backup-confirm-no').click();
+
+  // A class with no presentation data gets no such line.
+  await spList().filter({ hasText: 'My class' }).getByRole('radio').check();
+  await downloadFrom(sp, () => sp.getByRole('button', { name: 'Back up "My class"' }).click());
+  await sp.getByTestId('backup-confirm').waitFor();
+  // (The starter holds two drafts by now. A draft has no order, so there is nothing hidden to warn about.)
+  assert.equal(await sp.getByTestId('backup-order-warning').count(), 0);
+  await sp.getByTestId('backup-confirm-no').click();
+});
+
+await step('a backup too large to restore is never handed over: the page says whether a complete backup is still available, and never calls a CSV export one', async () => {
+  // Three classes with long spin histories. Each backup fits on its own. Together they do not.
+  const planted = await inApp(sp, async () => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    const { createWorkspace } = await import('/src/data/local/schema.ts');
+    const { sampleSpins } = await import('/tests/local/fixtures.ts');
+    const store = await IndexedDbStore.open(indexedDB);
+    const started = performance.now();
+    const add = async (name, count) => {
+      const workspace = { ...createWorkspace(name, new Date('2026-11-01T00:00:00.000Z')), id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') };
+      const spins = sampleSpins(workspace, count).map((spin, i) => ({ ...spin, id: `${workspace.id}-spin-${i}` }));
+      await store.putBundles([{ workspace, spins }]);
+    };
+    for (const name of ['Long history 1', 'Long history 2', 'Long history 3']) await add(name, 16000);
+    await add('Very long history', 46000);
+    store.close();
+    return { seconds: (performance.now() - started) / 1000 };
+  });
+  assert.ok(planted.seconds < 90, `preparing the long histories took ${planted.seconds.toFixed(0)} s`);
+  await sp.reload();
+  await spList().filter({ hasText: 'Very long history' }).waitFor({ timeout: 60000 });
+
+  let downloads = 0;
+  const count = () => { downloads += 1; };
+  sp.on('download', count);
+  const refused = sp.getByTestId('backup-refused');
+
+  // One class too large by itself: no file, and no pretending.
+  await spList().filter({ hasText: 'Very long history' }).getByRole('radio').check();
+  await sp.getByRole('button', { name: 'Back up "Very long history"' }).click();
+  await refused.waitFor({ timeout: 60000 });
+  let text = await refused.innerText();
+  assert.match(text, /No complete, restorable backup is available for "Very long history"\. No file was made\. Nothing in your classes changed\./);
+  assert.match(text, /The backup of "Very long history" would be \d+\.\d MB, and RingWheel can restore at most 25\.0 MB in one file\./);
+  assert.match(text, /The spin history and roster CSV exports still work, but they are not a backup\. RingWheel cannot restore from them, and they do not include settings, ring weights or presentation draws\./);
+  assert.equal(await sp.getByTestId('backup-confirm').count(), 0, 'the page asked whether a file saved although none was made');
+  assert.equal(downloads, 0, 'a file was handed to the browser');
+  // Nothing claims this class is backed up.
+  await spList().filter({ hasText: 'Very long history' }).getByText(/No confirmed backup/).waitFor();
+
+  // The CSV export still works, and is a spreadsheet, not a backup.
+  const csv = await downloadFrom(sp, () => sp.getByRole('button', { name: 'Spin history as CSV' }).click());
+  assert.match(csv.name, /^ringwheel-spins-.*\.csv$/);
+  assert.equal(csv.text.split('\n').filter(Boolean).length, 46001);
+  await spList().filter({ hasText: 'Very long history' }).getByText(/No confirmed backup/).waitFor();
+  downloads = 0;
+
+  // All classes: no file. The page names the class with no backup and says the others can be backed up on their own.
+  await sp.getByRole('button', { name: 'Back up all classes' }).click();
+  await refused.getByText(/These classes can each still be backed up on their own:/).waitFor({ timeout: 60000 });
+  text = await refused.innerText();
+  assert.match(text, /No complete, restorable backup is available for "Very long history"\./);
+  assert.match(text, /"Long history 1", "Long history 2", "Long history 3"/);
+  assert.equal(downloads, 0, 'a file was handed to the browser');
+
+  // A class that fits is backed up as usual, and the refusal is cleared.
+  await spList().filter({ hasText: 'Long history 2' }).getByRole('radio').check();
+  sp.off('download', count);
+  const file = await downloadFrom(sp, () => sp.getByRole('button', { name: 'Back up "Long history 2"' }).click());
+  await sp.getByTestId('backup-confirm').waitFor();
+  assert.equal(await refused.count(), 0, 'the refusal stayed on screen after a backup was made');
+  const size = Buffer.byteLength(file.text);
+  assert.ok(size > 5 * 1024 * 1024 && size < 25 * 1024 * 1024, `unexpected backup size ${size}`);
+  assert.equal(JSON.parse(file.text).workspaces[0].spins.length, 16000);
+  await sp.getByTestId('backup-confirm-yes').click();
+  await spNotice(/Backup recorded \(1 class\)/);
+
+  // Without the oversized class, the rest together are still too large for one file. A complete backup is available, in parts.
+  await inApp(sp, async () => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    const { stampOf } = await import('/src/data/local/store.ts');
+    const store = await IndexedDbStore.open(indexedDB);
+    const bundle = await store.getBundle('very-long-history');
+    await store.replaceClasses({ remove: [{ id: bundle.workspace.id, expected: stampOf(bundle), recover: false }], put: [] });
+    store.close();
+  });
+  await sp.reload();
+  await spList().filter({ hasText: 'Long history 3' }).waitFor({ timeout: 60000 });
+  await sp.getByRole('button', { name: 'Back up all classes' }).click();
+  await refused.waitFor({ timeout: 60000 });
+  text = await refused.innerText();
+  assert.match(text, /No backup file was made\. Nothing in your classes changed\./);
+  assert.match(text, /together would make a file of \d+\.\d MB, and RingWheel can restore at most 25\.0 MB in one file\./);
+  assert.match(text, /A complete, restorable backup of every class is still available: back up each class on its own\. Each one fits\./);
+  assert.ok(!/CSV/.test(text), 'a CSV export was mentioned although every class can be fully backed up');
+  assert.equal(await sp.getByTestId('backup-confirm').count(), 0);
+});
+
+await step('the Classes-page safety checks made no request off the site and raised no page error', async () => {
+  const foreign = safetyRequests.filter((url) => !url.startsWith(app.url) && !/^(data|blob):/.test(url));
+  assert.deepEqual(foreign, []);
+  assert.deepEqual(safetyErrors, []);
+});
+await safety.close();
 await app.server.close();
 
 // ===========================================================================

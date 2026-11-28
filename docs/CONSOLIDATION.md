@@ -226,7 +226,16 @@ from "can change configuration".
 
 ## 8. Retiring `ringwheel-classroom-spinner`
 
-Status: **BLOCKED** until steps 1 to 3 are done.
+**Recorded 2026-11-28: retired.** Checked that day from current data, not from this record:
+
+- `ricktron/ringwheel-classroom-spinner` is archived (read-only). Its `main` is still `a0a1962`. Nothing was deleted.
+- The Lovable project "RingwheelUI" is no longer published.
+- Not checkable from the repository: that the project's GitHub link in Lovable is disconnected. Archiving makes the repository read-only either way.
+- Optional steps 3, 5 and 6 below (pause the unused Lovable backend, tag, README pointer) were not recorded as done.
+
+The text below is kept as it was written on 2026-11-24.
+
+Status at the time: **BLOCKED** until steps 1 to 3 are done.
 
 Found on 2026-11-24: the Lovable project "RingwheelUI" is still connected. Its latest commit
 is the same as the repository's `main` (`a0a1962`), it was last edited 2025-12-02, and it is
