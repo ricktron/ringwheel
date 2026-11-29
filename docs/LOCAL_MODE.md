@@ -368,6 +368,7 @@ on every write and the number that matters for restore are the same number.
 | New work | 90% | New draws, new orders and redraws refused. Work on existing draws continues. |
 | Reserve | 16 KiB | Only the "continued in another class" marker may use it |
 | Open work | half the budget | Adding draws, presenters, dates or exclusions is refused once the unfinished work could no longer be carried into a new class. Reveal, done, defer, absent, skip and undo never count against it. |
+| Reopening | the ordinary limit (budget minus reserve) | A class that was continued elsewhere can be reopened only if that leaves it within the ordinary limit. |
 
 Nothing is ever deleted to make room. A full class is continued in a new one:
 
@@ -403,18 +404,24 @@ Nothing is ever deleted to make room. A full class is continued in a new one:
   held until a date, absent today, skipped, exclusions, schedule) and starts its own class log
   consistent with the copied eligibility. It does not copy the old class's marker.
 - A carried draw's snapshot holds that state itself, so it replays without the old class.
-- The two rules above are meant to guarantee a full class can always be continued: the marker
-  fits in the reserve, and the continuation is never larger than half the budget.
-  Property-tested (`Q13`, "the largest valid classes can always be continued").
-- **Known defect, found 2026-11-28, not yet fixed.** Reopening is allowed on a full class,
-  because a reopening makes the record slightly smaller than it was while continued. Each
-  "continue, lose the new class, reopen" round still leaves about 380 bytes behind in the
-  reserve. Measured on a class at the limit: after 43 such rounds the reserve is used up and
-  "Continue in a new class" is refused. Nothing is lost and the record stays readable, but
-  that class's presentations could then no longer be continued. It takes 43 deliberate rounds
-  on a class that is already full, and no screen offers reopening yet. The intended rule is
-  that a full class cannot be reopened. Fixing it changes a capacity rule, so it needs its own
-  reviewed change.
+- The two rules above, with the reopening rule below, guarantee a full class can always be
+  continued: the marker fits in the reserve, and the continuation is never larger than half
+  the budget. Property-tested (`Q13`, "the largest valid classes can always be continued",
+  and the 4,000-step reserve test).
+- **A full class cannot be reopened.** A class that was continued elsewhere may be reopened
+  only if that leaves it within its ordinary limit (the budget minus the reserve). Otherwise
+  the reopening is refused with nothing changed, and the ways forward are to put the new class
+  back from Recovery or create it again. `continuationStatus` reports this in advance as
+  `canReopen: false`, so a screen never offers a choice that would be refused.
+- **The reserve is for the "continued" marker and nothing else.** So a class that is not
+  continued is always within its ordinary limit. That is also exactly what a restore requires
+  of it, and it is what guarantees the marker always fits.
+- *Corrected 2026-11-28.* As first merged, a reopening slipped past the size rule because it
+  makes the record slightly smaller than it was while continued. A full class could be
+  reopened into the reserve. After one such round its own backup was refused on restore, and
+  after 43 rounds of "continue, lose the new class, reopen" the reserve was used up and the
+  class could no longer be continued. Cases X14 to X16 and the 4,000-step test in
+  `tests/presentation/reopen-capacity.test.ts` reproduce that and now pass.
 - **Asking where a class stands.** `continuationStatus(store, classId)` reads and never writes.
   It answers one of: not continued; continued (with the new class); new class missing and this
   class unchanged; new class missing and this class changed; another class is in the way. It
@@ -525,6 +532,10 @@ class than the one that froze it. All run on both stores and in Chromium's own I
 | X10 | Reopen and recreation can never both happen |
 | X11 | The storage step refuses a stale view, an id in use, an invalid new class and a builder error, each with nothing stored |
 | X12 | The older build keeps using both classes; its edits count as a change to the old class |
+| X13 | The continuation status is told from reads alone, agrees with what the actions then do, and never writes |
+| X14 | A full class whose new class is missing cannot be reopened; the status says so first; "create it again" works |
+| X15 | 50 and 60 rounds of "continue, lose the new class, reopen" never use up the reserve; the class's own backup always restores |
+| X16 | The same on a shorter run, on both stores and in the real browser |
 
 ## Interfaces reserved for later work
 
