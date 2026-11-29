@@ -25,6 +25,7 @@ import {
   type PresentationToken,
   type Timing,
 } from '../../presentation/types';
+import { commitPresentation } from '../../presentation/validate';
 import { randomSeed } from '../../utils/spin-engine';
 import { LIMITS, PRESENTATION_SCHEMA_VERSION, newId, type BackupFile, type Workspace } from './schema';
 import { StoreMissingError, presentationTokenOf, type WorkspaceStore } from './store';
@@ -291,8 +292,46 @@ export async function finishMoving(
 }
 
 /**
+ * Where a class stands after "continue in a new class". Read-only: it looks,
+ * and changes nothing.
+ *
+ * A screen uses this to show the situation and the choices before the teacher
+ * picks one. It is a snapshot from two ordinary reads. Whatever the teacher
+ * then chooses is checked again inside its own storage step.
+ */
+export type ContinuationStatus =
+  | { state: 'not_continued' }
+  | { state: 'continued'; on: DateKey; at: string; destination: { id: string; name: string } }
+  | { state: 'missing_unchanged' | 'missing_changed'; on: DateKey; at: string; destinationId: string; canReopen: boolean }
+  | { state: 'blocked'; on: DateKey; at: string; other: { id: string; name: string }; canReopen: boolean };
+
+export async function continuationStatus(store: Pick<WorkspaceStore, 'getWorkspace'>, classId: string, now: Date = new Date()): Promise<ContinuationStatus> {
+  const source = await store.getWorkspace(classId);
+  if (!source) throw new StoreMissingError();
+  const data = source.presentation;
+  const movedTo = data?.movedTo;
+  if (!data || !movedTo) return { state: 'not_continued' };
+
+  const when = { on: movedTo.on, at: movedTo.at };
+  const there = await store.getWorkspace(movedTo.classId);
+  if (there && isContinuationOf(there, markerOf(classId, data))) {
+    return { state: 'continued', ...when, destination: { id: there.id, name: there.name } };
+  }
+  // Reopening adds one entry to the class log. A class that is full has no room for it.
+  let canReopen = true;
+  try {
+    commitPresentation(data, markReopened(data, now.toISOString()), now.toISOString(), newId);
+  } catch {
+    canReopen = false;
+  }
+  if (there) return { state: 'blocked', ...when, other: { id: there.id, name: there.name }, canReopen };
+  return { state: source.rev === movedTo.classRev ? 'missing_unchanged' : 'missing_changed', ...when, destinationId: movedTo.classId, canReopen };
+}
+
+/**
  * Undo "continued in another class". Possible only while the class it was
- * continued in does not exist, and only if this class is not full.
+ * continued in does not exist. (It is meant to be refused on a full class and
+ * currently is not: see the known defect under "Capacity" in docs/LOCAL_MODE.md.)
  * The check and the change are one storage step, so another tab cannot create
  * that class in between.
  */
