@@ -1404,7 +1404,8 @@ await step('presentation draws and rollback to the older build hold against the 
   // The rows the plan marks for a real browser, and the rest of the rollback rows.
   const ran = new Set([...outcome.storage, ...outcome.rollback].map((result) => result.id));
   // X1 to X12: a continuation is one coherent snapshot, survives interruption, and is never duplicated or overwritten.
-  const continuation = ['X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10', 'X11', 'X12', 'X13'];
+  // X16 is the reopening rule on real storage: a full class is never reopened into the reserve.
+  const continuation = ['X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10', 'X11', 'X12', 'X13', 'X16'];
   for (const id of ['C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'K1', 'K2', 'K6', 'K7', 'K10', 'K11', 'K13', 'K14', 'S2', 'S9', 'S10', 'S12', ...continuation]) {
     assert.ok(ran.has(id), `${id} did not run in the browser`);
   }

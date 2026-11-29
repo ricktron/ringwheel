@@ -23,9 +23,9 @@ import {
   reopenPresentations,
   usageOf,
 } from '../../src/data/local/presentations';
-import { createWorkspace, type Workspace } from '../../src/data/local/schema';
+import { createWorkspace, parseBackupText, type Workspace } from '../../src/data/local/schema';
 import { StoreConflictError, StoreMissingError, type WorkspaceStore } from '../../src/data/local/store';
-import { addStudents, applyRecoveryPoint, deleteWorkspace, exportBackup, removeStudent, seenClasses, updateStudent } from '../../src/data/local/workspaces';
+import { addStudents, applyRecoveryPoint, deleteWorkspace, exportBackup, removeStudent, seenClasses, serializeBackup, updateStudent } from '../../src/data/local/workspaces';
 import { markMoved } from '../../src/presentation/eligibility';
 import { act } from '../../src/presentation/actions';
 import { PresentationCapacityError, presentationFileBytes } from '../../src/presentation/capacity';
@@ -487,50 +487,45 @@ export const continuationScenarios: Scenario[] = [
   },
   {
     id: 'X14',
-    name: 'on a full class whose new class is missing, the status says truthfully whether reopening will work, and "create it again" works',
+    name: 'a full class whose new class is missing cannot be reopened: the status says so first, the refusal changes nothing, and "create it again" works',
     heavy: true,
     async run(open) {
       const { a } = await open();
-      const { budgetBytes, reserveBytes } = PRESENTATION_LIMITS;
-      // As full as an ordinary write can make it: one more event would not fit outside the reserve.
-      let data = nearlyFull(budgetBytes - reserveBytes);
-      const first = data.draws[0].sequence[0];
-      let filled = data.draws[0];
-      for (let i = 0; i < 400; i++) {
-        const absent = filled.absences.some((x) => x.entry === first && x.date === DAY);
-        const next = act(filled, { type: absent ? 'present' : 'absent', entry: first }, { roster: rosterOf(8), inactive: [], today: DAY, at: T0 });
-        if (presentationFileBytes({ ...data, draws: [next] }) > budgetBytes - reserveBytes) break;
-        filled = next;
-      }
-      // Stored the way the app always stores it: in the canonical form the write gate and a restore both produce.
-      const canonical = validatePresentation({ ...data, draws: [filled] });
-      check(canonical.ok, 'the prepared class is valid');
-      data = canonical.value;
-      const students = rosterOf(8).map((s) => ({ id: s.id, name: s.name, email: '', active: true, createdAt: T0 }));
-      const cls: Workspace = { ...createWorkspace('Full class', new Date(T0)), id: 'full-class', schemaVersion: 2, rev: 2, students, presentation: data };
-      await a.putBundles([{ workspace: cls, spins: [] }]);
-      check(usageOf(await now(a, cls.id)).level !== 'ok', 'the class is nearly full');
+      const id = await plantLargeClass(a, 'at the limit');
+      const result = await continueInNewClass(a, id, await tokenNow(a, id), { today: DAY });
+      await loseNewClass(a, result.destinationId);
 
-      const result = await continueInNewClass(a, cls.id, await tokenNow(a, cls.id), { today: DAY });
-      await a.replaceClasses({ remove: [{ id: result.destinationId, expected: (await seenClasses(a))[result.destinationId], recover: false }], put: [] });
-      const status = await continuationStatus(a, cls.id);
-      check(status.state === 'missing_unchanged', `expected "missing, unchanged", got ${JSON.stringify(status)}`);
-
-      // "Create it again" works however full the class is.
-      check((await finishMoving(a, cls.id)).created, 'creating the class again works');
-      await a.replaceClasses({ remove: [{ id: result.destinationId, expected: (await seenClasses(a))[result.destinationId], recover: false }], put: [] });
-
-      // Whatever the status says about reopening is what then happens. A screen must never offer a choice that will be refused.
-      const before = JSON.stringify(await now(a, cls.id));
-      const reopened = await reopenPresentations(a, cls.id, await tokenNow(a, cls.id)).then(
-        () => true,
-        (err: unknown) => {
-          check(err instanceof PresentationCapacityError, `reopening failed for the wrong reason: ${String(err)}`);
-          return false;
-        }
-      );
-      check(reopened === status.canReopen, `the status said canReopen=${String(status.canReopen)} but reopening ${reopened ? 'worked' : 'was refused'}`);
-      if (!reopened) check(JSON.stringify(await now(a, cls.id)) === before, 'a refused reopen changes nothing');
+      const status = await continuationStatus(a, id);
+      check(status.state === 'missing_unchanged' && status.canReopen === false, `expected "missing, unchanged, cannot reopen", got ${JSON.stringify(status)}`);
+      const before = await snapshot(a);
+      const err = (await refused(reopenPresentations(a, id, await tokenNow(a, id)), PresentationCapacityError, 'reopening a full class')) as PresentationCapacityError;
+      check(err.kind === 'cannot_reopen', `refused for the wrong reason: ${err.kind}`);
+      check(/too full to be reopened here\. Nothing was changed\./.test(err.message) && /put that class back from Recovery, or create it again/.test(err.message), `unclear message: ${err.message}`);
+      check((await snapshot(a)) === before, 'a refused reopen changes nothing, token included');
+      // The way forward the message names works.
+      check((await finishMoving(a, id)).created, 'creating the class again works');
+    },
+  },
+  {
+    id: 'X15',
+    name: 'repeating "continue, lose the new class, reopen" 50 and 60 times never uses up the reserve: a class that is not continued stays within its ordinary limit, its backup always restores, and continuing always works',
+    heavy: true,
+    // The long run is about the capacity rule, which both stores share. X14 and X16 cover each store, and X16 the real browser.
+    memoryOnly: true,
+    async run(open) {
+      // Before the fix: the first of these stopped being continuable after 43 rounds, the second after 52,
+      // and after one round the first could no longer be restored from its own backup.
+      await reopenRounds(open, 'at the limit', 50);
+      await reopenRounds(open, 'just under the limit', 60);
+    },
+  },
+  {
+    id: 'X16',
+    name: 'the same on a shorter run, for the real browser: a full class is never reopened into the reserve, and a nearly full one only until it reaches its ordinary limit',
+    async run(open) {
+      await reopenRounds(open, 'at the limit', 4);
+      // Reopening works about ten times here, then is refused. A few rounds past that point.
+      await reopenRounds(open, 'just under the limit', 14);
     },
   },
 ];
@@ -585,4 +580,103 @@ async function revealOrFinish(store: WorkspaceStore, id: string, drawId: string)
   const presenting = drawIn(workspace, drawId).entries.findIndex((e) => e.status === 'presenting');
   if (presenting >= 0) await performAction(store, id, presentationTokenOf(workspace), drawId, { type: 'done', entry: presenting }, { today: DAY, now: new Date(T0) });
   else await revealNext(store, id, drawId);
+}
+
+/**
+ * Round after round: continue in a new class, lose the new class, try to reopen. Alternating tabs.
+ * Checks, every round, that continuing worked, that the status predicted what reopening then did,
+ * and that a class which is not continued never sits in the reserve.
+ */
+async function reopenRounds(open: () => Promise<Tabs>, fill: 'at the limit' | 'just under the limit', rounds: number): Promise<void> {
+  const { budgetBytes, reserveBytes } = PRESENTATION_LIMITS;
+  const ordinary = budgetBytes - reserveBytes;
+  const { a, b } = await open();
+  const id = await plantLargeClass(a, fill);
+  const bytes = async () => presentationFileBytes((await now(a, id)).presentation);
+  /** Cheap enough to take every round: the token moves on any presentation write. The whole of storage is compared once, below. */
+  const fingerprint = async () => JSON.stringify([await tokenNow(a, id), (await a.listRecoveryPoints()).length]);
+  const backupRestores = async (when: string) => {
+    const parsed = parseBackupText(serializeBackup(await exportBackup(a, [id])));
+    check(parsed.ok, `${fill}, ${when}: the class's own backup would be refused on restore: ${parsed.ok ? '' : parsed.errors[0]}`);
+  };
+  let reopened = 0;
+  let refusedReopens = 0;
+  for (let round = 1; round <= rounds; round++) {
+    const store = round % 2 === 0 ? a : b;
+    const label = `${fill}, round ${round}`;
+    // Continue. On a class already continued this recreates the missing class, with no write to the old one.
+    const result = await continueInNewClass(store, id, await tokenNow(store, id), { today: DAY }).catch((err: unknown) => {
+      throw new Error(`${label}: continuing was refused (${String(err)})`);
+    });
+    check((await a.getWorkspace(result.destinationId)) !== null, `${label}: the new class does not exist`);
+    await loseNewClass(store, result.destinationId);
+
+    // Try to reopen. The status must say in advance what will happen.
+    const status = await continuationStatus(store, id);
+    check(status.state === 'missing_unchanged', `${label}: unexpected status ${status.state}`);
+    const firstRefusal = refusedReopens === 0;
+    const whole = firstRefusal ? await snapshot(a) : '';
+    const before = await fingerprint();
+    const worked = await reopenPresentations(store, id, await tokenNow(store, id)).then(
+      () => true,
+      (err: unknown) => {
+        check(err instanceof PresentationCapacityError && err.kind === 'cannot_reopen', `${label}: reopening failed for the wrong reason: ${String(err)}`);
+        return false;
+      }
+    );
+    check(worked === status.canReopen, `${label}: the status said canReopen=${String(status.canReopen)} but reopening ${worked ? 'worked' : 'was refused'}`);
+    const size = await bytes();
+    check(size <= budgetBytes, `${label}: the old class is over its budget`);
+    if (worked) {
+      reopened += 1;
+      check(size <= ordinary, `${label}: a reopened class is ${size - ordinary} bytes above its ordinary limit`);
+    } else {
+      refusedReopens += 1;
+      check((await fingerprint()) === before, `${label}: a refused reopen changed something`);
+      // Once, the whole of storage is compared, byte for byte.
+      if (firstRefusal) check((await snapshot(a)) === whole, `${label}: a refused reopen changed storage`);
+    }
+    if (round === 1) await backupRestores('after round 1');
+  }
+  // The reserve is intact: all that was ever placed in it is the one "continued" marker.
+  check((await now(a, id)).presentation!.movedTo !== null, `${fill}: the class ends continued, as a full class must`);
+  check((await bytes()) - ordinary < 1024, `${fill}: ${(await bytes()) - ordinary} bytes of the reserve are in use, which is more than one marker`);
+  check(refusedReopens > 0, `${fill}: reopening was never refused`);
+  check(fill === 'at the limit' ? reopened === 0 : reopened > 0, `${fill}: reopened ${reopened} times`);
+  // And the work can still go on: the missing class can be created once more.
+  check((await finishMoving(b, id)).created, `${fill}: the class could not be created again at the end`);
+  await backupRestores('at the end');
+}
+
+/** Remove the class a continuation went to, with no recovery copy, as if it had been deleted long ago. */
+async function loseNewClass(store: WorkspaceStore, classId: string): Promise<void> {
+  await store.replaceClasses({ remove: [{ id: classId, expected: (await seenClasses(store))[classId], recover: false }], put: [] });
+}
+
+/**
+ * A class whose presentation history is as large as ordinary writes can make it ('at the limit': one
+ * more event would not fit outside the reserve), or a few thousand bytes short of that. Stored in the
+ * canonical form the write gate and a restore both produce. Returns the class id.
+ */
+async function plantLargeClass(store: WorkspaceStore, fill: 'at the limit' | 'just under the limit'): Promise<string> {
+  const ordinary = PRESENTATION_LIMITS.budgetBytes - PRESENTATION_LIMITS.reserveBytes;
+  let data = nearlyFull(fill === 'at the limit' ? ordinary : ordinary - 2500);
+  if (fill === 'at the limit') {
+    const first = data.draws[0].sequence[0];
+    let filled = data.draws[0];
+    for (let i = 0; i < 400; i++) {
+      const absent = filled.absences.some((x) => x.entry === first && x.date === DAY);
+      const next = act(filled, { type: absent ? 'present' : 'absent', entry: first }, { roster: rosterOf(8), inactive: [], today: DAY, at: T0 });
+      if (presentationFileBytes({ ...data, draws: [next] }) > ordinary) break;
+      filled = next;
+    }
+    data = { ...data, draws: [filled] };
+  }
+  const canonical = validatePresentation(data);
+  check(canonical.ok, 'the prepared class is valid');
+  const students = rosterOf(8).map((s) => ({ id: s.id, name: s.name, email: '', active: true, createdAt: T0 }));
+  const cls: Workspace = { ...createWorkspace('Full class', new Date(T0)), id: 'full-class', schemaVersion: 2, rev: 2, students, presentation: canonical.value };
+  await store.putBundles([{ workspace: cls, spins: [] }]);
+  check(usageOf(cls).level !== 'ok', 'the class is nearly full');
+  return cls.id;
 }

@@ -330,8 +330,8 @@ export async function continuationStatus(store: Pick<WorkspaceStore, 'getWorkspa
 
 /**
  * Undo "continued in another class". Possible only while the class it was
- * continued in does not exist. (It is meant to be refused on a full class and
- * currently is not: see the known defect under "Capacity" in docs/LOCAL_MODE.md.)
+ * continued in does not exist, and only if reopening leaves this class within
+ * its ordinary limit: the reserve is for the "continued" marker alone.
  * The check and the change are one storage step, so another tab cannot create
  * that class in between.
  */

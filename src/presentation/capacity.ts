@@ -88,7 +88,7 @@ export function presentationUsage(data: PresentationData | undefined, limits: Ca
   return { bytes, budget, fraction: bytes / budget, level, openWorkLimitReached: carryBound(data) >= carryBytes };
 }
 
-export type CapacityRefusal = 'full' | 'new_work' | 'open_work' | 'over_budget';
+export type CapacityRefusal = 'full' | 'new_work' | 'open_work' | 'over_budget' | 'cannot_reopen';
 
 export class PresentationCapacityError extends Error {
   readonly kind: CapacityRefusal;
@@ -98,7 +98,9 @@ export class PresentationCapacityError extends Error {
         ? "This class's presentation history is nearly full. New draws and redraws are not available here. Finish the current draws, or continue in a new class."
         : kind === 'open_work'
           ? 'This class is holding as much unfinished presentation work as can be carried into a new class. Nothing more can be added here. Continue in a new class to add more.'
-          : "This class's presentation history is full. Nothing was changed. Continue in a new class: every order and record here is kept."
+          : kind === 'cannot_reopen'
+            ? "This class's presentation history is too full to be reopened here. Nothing was changed. Its presentations continue in the other class: put that class back from Recovery, or create it again."
+            : "This class's presentation history is full. Nothing was changed. Continue in a new class: every order and record here is kept."
     );
     this.name = 'PresentationCapacityError';
     this.kind = kind;
@@ -125,14 +127,23 @@ function isMoveMarkerOnly(before: PresentationData | undefined, after: Presentat
  * 2. New work: a new draw, or a new or redrawn order, is refused above 90%.
  * 3. Open work: a write that would raise `carryBound` above its limit is
  *    refused. Actions on existing presenters never raise it.
+ * 4. Reopening: a class that was continued elsewhere may be reopened only if
+ *    that leaves it within the ordinary limit (the budget minus the reserve).
+ *    The reserve is for the "continued" marker and nothing else. A class that
+ *    is not continued is therefore always within the ordinary limit, which is
+ *    also what a restore requires of it, and always has room for the marker.
  *
- * A write that makes things smaller is never refused by these rules.
+ * Apart from rule 4, a write that makes things smaller is never refused.
  */
 export function checkCapacity(before: PresentationData | undefined, after: PresentationData, limits: CapacityLimits = PRESENTATION_LIMITS): void {
   const { budgetBytes, reserveBytes, newWorkFraction, carryBytes } = limits;
   const bytesAfter = presentationFileBytes(after);
   const bytesBefore = presentationFileBytes(before);
   if (bytesAfter > budgetBytes) throw new PresentationCapacityError('over_budget');
+  // A reopening removes the "continued" marker's summary, so it is smaller than what was there and
+  // the growth rule below never sees it. Without this check a full class could be reopened into the
+  // reserve, and each round of continue and reopen would use a little more of it.
+  if (before?.movedTo && !after.movedTo && bytesAfter > budgetBytes - reserveBytes) throw new PresentationCapacityError('cannot_reopen');
   if (bytesAfter > bytesBefore) {
     if (bytesAfter > budgetBytes - reserveBytes && !isMoveMarkerOnly(before, after)) throw new PresentationCapacityError('full');
     const drawsBefore = before?.draws.length ?? 0;
