@@ -1010,6 +1010,9 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     const deleteClass = async (name) => {
       await t.goto(`${app.url}/classes`);
       const row = t.getByTestId('class-list').locator('li').filter({ hasText: name });
+      // The page refuses a delete it is asked for before it has shown this class's details: it has nothing to
+      // check the class against yet. A teacher sees the counts first, so wait for them as a teacher would.
+      await row.getByText(/\d+ students?, \d+ spins?\./).waitFor({ timeout: 30000 });
       await row.getByRole('button', { name: 'Delete' }).click();
       await row.getByRole('button', { name: `Yes, delete "${name}"` }).click();
       await t.getByTestId('classes-notice').getByText(new RegExp(`Class "${name.replace(/[()]/g, '\\$&')}" was deleted`)).waitFor({ timeout: 10000 });
@@ -1584,6 +1587,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await chooseClass('Gone soon');
     await t2.goto(`${app.url}/classes`);
     const row = t2.getByTestId('class-list').locator('li').filter({ hasText: 'Gone soon' });
+    await row.getByText(/\d+ students?, \d+ spins?\./).waitFor({ timeout: 30000 });
     await row.getByRole('button', { name: 'Delete' }).click();
     await row.getByRole('button', { name: 'Yes, delete "Gone soon"' }).click();
     await t2.getByTestId('classes-notice').getByText(/Class "Gone soon" was deleted/).waitFor({ timeout: 10000 });
