@@ -658,7 +658,11 @@ async function loseNewClass(store: WorkspaceStore, classId: string): Promise<voi
  * more event would not fit outside the reserve), or a few thousand bytes short of that. Stored in the
  * canonical form the write gate and a restore both produce. Returns the class id.
  */
-async function plantLargeClass(store: WorkspaceStore, fill: 'at the limit' | 'just under the limit'): Promise<string> {
+export async function plantLargeClass(
+  store: WorkspaceStore,
+  fill: 'at the limit' | 'just under the limit',
+  as: { id: string; name: string } = { id: 'full-class', name: 'Full class' }
+): Promise<string> {
   const ordinary = PRESENTATION_LIMITS.budgetBytes - PRESENTATION_LIMITS.reserveBytes;
   let data = nearlyFull(fill === 'at the limit' ? ordinary : ordinary - 2500);
   if (fill === 'at the limit') {
@@ -675,7 +679,7 @@ async function plantLargeClass(store: WorkspaceStore, fill: 'at the limit' | 'ju
   const canonical = validatePresentation(data);
   check(canonical.ok, 'the prepared class is valid');
   const students = rosterOf(8).map((s) => ({ id: s.id, name: s.name, email: '', active: true, createdAt: T0 }));
-  const cls: Workspace = { ...createWorkspace('Full class', new Date(T0)), id: 'full-class', schemaVersion: 2, rev: 2, students, presentation: canonical.value };
+  const cls: Workspace = { ...createWorkspace(as.name, new Date(T0)), id: as.id, schemaVersion: 2, rev: 2, students, presentation: canonical.value };
   await store.putBundles([{ workspace: cls, spins: [] }]);
   check(usageOf(cls).level !== 'ok', 'the class is nearly full');
   return cls.id;
