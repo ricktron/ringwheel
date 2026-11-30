@@ -594,7 +594,10 @@ Every press goes through `useConsole().press` and one service call. Only a failu
 write itself is reported as "NOT SAVED. Nothing was changed". What happens after storage has
 accepted a write (reading the class back, refreshing the class list) can never turn "Saved."
 into "NOT SAVED". And nothing can be pressed against a class the page has not read from
-storage: a failed read locks the page until a read succeeds.
+storage: a failed read locks the page until a read succeeds. That rule is enforced in two
+places. `press` refuses on its own, before anything is sent to storage, and says so. And a
+confirmation dialog that was already open when the read failed keeps its Cancel button and
+loses its Confirm.
 
 | What happens | What the teacher sees |
 | --- | --- |
@@ -677,7 +680,7 @@ in the Run view (it was revealed), but there is no button for it here.
 | --- | --- |
 | `tests/presentation/console-view.test.ts` | The view model: 6,000 random actions with no unrevealed name in the Run view, Undo placeholders, next-line counts, the alphabetical list, dates, schedule counts, refusal wording |
 | `tests/repo/presentation-hygiene.test.ts` | Who may import presentation code, no direct store writes from a screen, local only, ids-only addresses, only Run is fit for mirroring, the record's warning comes first, exactly one route |
-| `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students. Also failure injection around a write (F1: write fails, read-back fails, class gone) and around the first read (F2), and the review cases: a timed double-click, two students with one name and emails, a dialog left open across a redraw, a damaged class-level field |
+| `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students. Also failure injection around a write (F1: write fails, read-back fails, class gone), around the first read and a later one (F2), and with a dialog already open when reads start failing (F3: four dialogs, storage must not change), and the review cases: a timed double-click, two students with one name and emails, a dialog left open across a redraw, a damaged class-level field |
 | `e2e/smoke.mjs`, hosted build part | A26: the console under the production security policy, no violation and no request off the site |
 
 ## Interfaces reserved for later work
