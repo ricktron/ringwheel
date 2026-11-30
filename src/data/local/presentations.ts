@@ -7,8 +7,8 @@
  * result, and check its size, all in one step. Nothing in this file makes a
  * network request.
  *
- * There is no screen for any of this yet. These are the operations the
- * screens will call.
+ * These are the operations the teacher console calls (src/pages/PresentPage.tsx
+ * and src/components/present/). No screen writes presentation data any other way.
  */
 import { act, type DrawAction } from '../../presentation/actions';
 import { presentationFileBytes, presentationUsage, type PresentationUsage } from '../../presentation/capacity';

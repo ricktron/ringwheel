@@ -9,7 +9,7 @@
  */
 import type { PresentationUsage } from './capacity';
 import { PASS_OVER_BY_CODE, type PassOverReason } from './eligibility';
-import type { DateKey, DrawEvent, DrawStatus, EntryStatus, EventKind, ExclusionReason, InactiveReason, PresentationData, SkipReason } from './types';
+import type { ClassLogEntry, DateKey, DrawEvent, DrawStatus, EntryStatus, EventKind, ExclusionReason, InactiveReason, PresentationData, SkipReason } from './types';
 
 // ---------------------------------------------------------------------------
 // Labels
@@ -347,5 +347,58 @@ export function describeContinuation(
         message: `A different class${details.otherClassName ? `, "${details.otherClassName}",` : ''} is where the continuation was going. Nothing was overwritten.`,
         choices: reopen,
       };
+  }
+}
+
+/** Shown in place of "Reopen presentations here" when storage would refuse it. */
+export const REOPEN_NOT_AVAILABLE = "This class's presentation history is too full to be reopened here.";
+
+/**
+ * Exactly what "Continue in a new class" will do, for the confirmation.
+ * The new class's final name is decided by storage, so it is described, not promised.
+ */
+export function continueSteps(className: string): string[] {
+  return [
+    `A new class is created, named "${className} (continued)" (with a number added if that name is taken), with the same students, settings and ring weights.`,
+    'Presenters who have not finished keep their place and their state in the new class. Nothing is reshuffled.',
+    'Finished draws and the full record stay in this class.',
+    "This class's presentations become read-only.",
+    'The wheel, the roster and the spins in this class keep working.',
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// When nothing can be changed
+// ---------------------------------------------------------------------------
+
+/**
+ * For a class whose stored presentation record does not check out. One
+ * damaged draw stops every presentation change in the class, because storage
+ * checks the whole record before each write.
+ */
+export function damagedNotice(problem: string): string[] {
+  return [
+    `The presentation record stored for this class does not check out. ${problem}`,
+    "Nothing was changed, and nothing in this class's presentations can be changed until the record is restored.",
+    'To restore it, use Recovery on the Classes page, or restore a backup file.',
+    'The wheel, the roster and the spin history are not affected.',
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// The class log
+// ---------------------------------------------------------------------------
+
+/** One full sentence for a class-level entry. `student` is supplied by the caller, as with events. */
+export function describeClassLogEntry(entry: ClassLogEntry, names: Pick<Names, 'student'>): string {
+  switch (entry.t) {
+    case 'not_presenting':
+      return `${names.student(entry.studentId)} was marked as not presenting in this class (${INACTIVE_REASON_LABEL[entry.reason] ?? 'no reason recorded'}).`;
+    case 'presenting':
+      return `${names.student(entry.studentId)} was marked as presenting in this class again.`;
+    case 'moved':
+      return `Presentations were continued in a new class on ${entry.on}.`;
+    case 'reopened':
+      return 'Presentations were reopened in this class.';
   }
 }

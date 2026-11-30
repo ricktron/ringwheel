@@ -236,11 +236,11 @@ is not remembered across a reload. That belongs to Presentation Draw (PR #10).
 
 ## Presentation Draw storage
 
-Status: logic and storage (PR 10a), plus Classes-page safety (PR 10b-1). **There is no
-Presentations screen, route or link yet**, and nothing a teacher can do in this build creates
-presentation data. The Classes page uses this code for two things only: the restore preview
-and the size-checked backup. The teacher console is PR 10b-2 and the student display is
-PR 10b-3. This section is the contract they build on.
+Status: logic and storage (PR 10a), Classes-page safety (PR 10b-1) and the teacher console
+(PR 10b-2, the Presentations page at `/present`). **There is no student display yet**: that is
+PR 10b-3, with keyboard shortcuts, Peek, "on deck" and the record export. The Classes page uses
+this code for two things only: the restore preview and the size-checked backup. This section is
+the storage contract. The screens are described in "The teacher console" below.
 
 Presentation Draw puts a class into a random speaking order for an assignment and tracks who
 has presented. It is separate from the Ecology wheel: it does not change the spin engine, the
@@ -251,7 +251,10 @@ student queue or the "In queue" checkbox, and decisions D1 to D11 are untouched.
 | Path | What it is |
 | --- | --- |
 | `src/presentation/` | Pure logic: draw, eligibility, actions, replay, schedule, capacity, validation. No network, storage, clock or randomness of its own (enforced by `tests/repo/presentation-hygiene.test.ts`). |
-| `src/data/local/presentations.ts` | The operations a screen will call. Each write is one stale-safe step. `continuationStatus` and `restoreImpact` only read. |
+| `src/data/local/presentations.ts` | The operations the screens call. Each write is one stale-safe step. `continuationStatus` and `restoreImpact` only read. |
+| `src/pages/PresentPage.tsx`, `src/components/present/` | The teacher console. The only screens that change presentation data, and only through the services above. |
+| `src/components/present/view.ts` | What each view shows, as pure functions (`runView`, `listRows`, `scheduleSummary`, `peopleRows`). Unit-tested without a browser. |
+| `src/components/present/useConsole.ts` | The one place a press becomes a write: token, "Saved." only after storage accepts, refuse and re-read on a stale view, never retry. |
 | `src/presentation/describe.ts` | Every label and sentence: statuses, the fixed reasons, one sentence per event, the capacity line, what to offer after a continuation, and the projector wording. Pure. It prints only names the caller hands it. |
 | `src/data/local/store.ts`, `idb-store.ts` | `updatePresentation`, the only way presentation data is changed. |
 | `tests/compat/baseline-a785855/` | Frozen copy of the storage code as it shipped before this feature. Test-only. Never edit, never import from `src/`. |
@@ -537,6 +540,149 @@ class than the one that froze it. All run on both stores and in Chromium's own I
 | X15 | 50 and 60 rounds of "continue, lose the new class, reopen" never use up the reserve; the class's own backup always restores |
 | X16 | The same on a shorter run, on both stores and in the real browser |
 
+## The teacher console (PR 10b-2)
+
+The Presentations page, `/present`, linked from the spinner and the Classes page. It works on
+the classes stored in this browser, in Local Mode and in Connected Mode alike, and never
+contacts a backend. Opening it writes nothing: presentation data appears only when the teacher
+creates a draw or changes who is presenting.
+
+### Views
+
+| View | Address | What it is for | Projector |
+| --- | --- | --- | --- |
+| All draws | `/present` | The class's draws with status and progress in words, new draw, archive, restore from archive, discard a draft | Teacher screen |
+| Who is presenting | `/present?view=students` | Class level: "Presenting" or "Not presenting in this class", with a fixed reason. Shows "Spin queue: off" for information only | Teacher screen |
+| Setup (a draft) | `?draw=<id>&view=setup` | Title, timing with the arithmetic in a sentence, meeting dates, who is left out of this draw, "Draw the order" | Teacher screen |
+| Run | `?draw=<id>` | In class: Reveal next presenter, Done, Defer, Skip, Absent today, Undo | **The only view fit for mirroring** |
+| Schedule | `?draw=<id>&view=schedule` | Estimates as counts, and schedule changes with a preview | Teacher screen |
+| Who is in | `?draw=<id>&view=people` | Leave out, put back in, and students who joined after the draw | Teacher screen |
+| Order | `?draw=<id>&view=setup` | What was drawn, and "Redraw" while nobody has been revealed | Teacher screen |
+| Record | `?draw=<id>&view=record` | The order as drawn beside the order now, replaced orders, "Verify the order", every action | **Teacher only** |
+
+The address holds a draw id and a view name. Nothing else is ever put in it, and nothing is
+written to the tab title or the console log. The selected class is the same "current class" the
+wheel and the Classes page use.
+
+### Classroom safety rules
+
+- **Run view.** As it opens it shows the presenter the class is looking at, counts, and reasons.
+  It never shows a name that has not been revealed: not in a status line, a notice, an error
+  message or a button label. The Undo button says what it will reverse and names the presenter
+  only if the class has seen them; otherwise it says "a presenter who has not been revealed".
+  Students passed over at a reveal are shown as counts and reasons ("2 presenters ahead of them
+  will be passed over: 1 absent today, 1 held to a later meeting"). Their names are in the record.
+- **Names on the Run view are the names as written on the roster.** Two students with the same
+  name are told apart by email on the teacher's screens, and by a number in the Run view's list.
+  An email address never appears on the Run view.
+- **The list of students** in the Run view (for "Absent today", Defer and Skip of someone who is
+  not presenting) is closed until the teacher opens it. It is alphabetical and carries no place
+  in the order.
+- **A question left open is about the class as it was.** If the page re-reads the class while a
+  Defer or Skip dialog is open (another tab acted, or redrew the order), the dialog is dropped.
+  It is never applied to whoever now sits at that place in the order.
+- **Record.** It opens on `TEACHER_ONLY_WARNING` and a button. Nothing from the order is on the
+  page until the teacher presses "Show the record on this screen".
+- **Other views** carry `TEACHER_SCREEN_NOTE`. None is described as fit for the projector.
+  Home, Order and Schedule show no student's name at all.
+- **Hidden, not locked.** The page says so on Home and again before the first draw: anyone who
+  can use this browser, or open a backup file, can see the order.
+
+### Presses
+
+Every press goes through `useConsole().press` and one service call. Only a failure of the
+write itself is reported as "NOT SAVED. Nothing was changed". What happens after storage has
+accepted a write (reading the class back, refreshing the class list) can never turn "Saved."
+into "NOT SAVED". And nothing can be pressed against a class the page has not read from
+storage: a failed read locks the page until a read succeeds. That rule is enforced in two
+places. `press` refuses on its own, before anything is sent to storage, and says so. And a
+confirmation dialog that was already open when the read failed keeps its Cancel button and
+loses its Confirm.
+
+| What happens | What the teacher sees |
+| --- | --- |
+| A write is in flight | "Saving…". The buttons are off |
+| Just after any press | The buttons stay off for half a second (`PRESS_SETTLE_MS`). Many buttons re-arm with a different action (Undo names the next thing to undo, Archive becomes Restore), and the second click of a double-click must not land on it |
+| Storage accepted it | "Saved." Never before |
+| Storage accepted it, and then the page could not read the class back | "Saved. ... The page could not read this class back from browser storage afterwards, so what is shown below may be out of date." Never "NOT SAVED". The page locks, says the class could not be read, and offers "Read this class again" |
+| Storage accepted it, and the class is then gone | "Saved." and "This class is no longer in this browser." |
+| The class could not be read as the page opened | Nothing of the class is shown and nothing can be pressed. "This class could not be read from browser storage (reason)." with "Read this class again" |
+| The class changed in another tab | "NOT SAVED. Nothing was changed. This class changed in another tab or window. Showing the current state." The page re-reads. It never presses again by itself |
+| The press no longer fits (for example, that presenter is not presenting now) | "NOT SAVED. Nothing was changed." and the service's reason |
+| The class is full or nearly full | "NOT SAVED. Nothing was changed." and the capacity reason, with "Continue in a new class" beside the capacity line |
+| Storage failed | "NOT SAVED. Nothing was changed. The browser could not save it (reason)." |
+| The class was deleted elsewhere | "This class is no longer in this browser." with a link to the Classes page |
+| Coming back to a tab that fell behind | The page re-reads and says "This class changed in another tab or window. Showing the current state." |
+
+Reveal is one press with no dialog. "Draw the order", "Redraw", "Discard a draft", Defer, Skip,
+"Leave out", "Not presenting", "Continue in a new class", "Create it again", "Create it from
+this class as it is now" and "Reopen presentations here" ask first. Each dialog is modal,
+starts with focus on Cancel, keeps Tab inside, closes on Escape and gives focus back.
+
+"Today" is the calendar day on the teacher's computer, read at each press. If the day changes
+while the page is open, a banner says so.
+
+### Schedule changes after the draw
+
+A change (timing, one date added or set, one date removed) is worked out in memory first and
+shown as a before and after table of counts, with the line "The drawn order does not change".
+Nothing is stored until "Save this change". A saved change is one recorded action and can be
+undone from the Run view. After the draw, dates are added one at a time, so each can be
+previewed and undone on its own. ("Add several dates" is for drafts.)
+
+### Capacity, continuing, and recovery on screen
+
+- The capacity line is `capacityLine(usageOf(class))`: small under 75%, a notice from 75%, a
+  stop line from 90% with "Continue in a new class".
+- "Continue in a new class" states the five things it will do (`continueSteps`) and calls
+  `continueInNewClass`, which is one storage step. On success the page switches to the new
+  class, on the same draw if it was carried, and says "Continued in ... keeps the full record".
+- A class that was continued shows a read-only panel driven by `continuationStatus`, which only
+  reads. What is offered comes from `describeContinuation`:
+
+| Situation | Offered |
+| --- | --- |
+| The new class is here | Open it |
+| It is missing, this class unchanged | Put it back from Recovery (when a recovery copy exists), Create it again, Reopen here (only when storage would accept it) |
+| It is missing, this class changed | Put it back, Create it from this class as it is now (behind a confirmation that names the date), Reopen here (only when storage would accept it) |
+| A different class is in the way | Reopen here (only when storage would accept it). Nothing is overwritten |
+
+  A full class is not offered "Reopen". The panel says "This class's presentation history is
+  too full to be reopened here." The rule itself is in storage (`checkCapacity`, rule 4); the
+  panel only reports what `continuationStatus` found.
+
+  The panel asks storage again whenever the page reads or writes the class, which includes
+  coming back to the tab, because another tab may have deleted or restored the other class.
+  "Create it again" reports what the service did: if the class turned out to be there already,
+  the page says nothing needed to be created, not that it created it.
+
+### A record that does not check out
+
+On opening a class the page runs `validatePresentation` on the stored record. If it fails, a
+class-level banner says what is wrong, that nothing was changed, that nothing in the class's
+presentations can be changed until the record is restored, how to restore it (Recovery, or a
+backup file), and that the wheel, roster and spins are not affected. Every control that would
+write is off. A damaged draw opens on its record only, where "Verify the order" reports whether
+the stored order still matches its seed. The page never repairs or rewrites the record. The
+capacity line and the continuation panel are not shown for such a class, because nothing in the
+record can be relied on. A view that still cannot be drawn is replaced by a plain message
+instead of a blank page.
+
+### Not in this release
+
+The student display, keyboard shortcuts, Peek, "Reveal on deck" and the record's CSV export are
+PR 10b-3. A draw restored from a later build that already has someone on deck shows that name
+in the Run view (it was revealed), but there is no button for it here.
+
+### How it is tested
+
+| Where | What |
+| --- | --- |
+| `tests/presentation/console-view.test.ts` | The view model: 6,000 random actions with no unrevealed name in the Run view, Undo placeholders, next-line counts, the alphabetical list, dates, schedule counts, refusal wording |
+| `tests/repo/presentation-hygiene.test.ts` | Who may import presentation code, no direct store writes from a screen, local only, ids-only addresses, only Run is fit for mirroring, the record's warning comes first, exactly one route |
+| `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students. Also failure injection around a write (F1: write fails, read-back fails, class gone), around the first read and a later one (F2), and with a dialog already open when reads start failing (F3: four dialogs, storage must not change), and the review cases: a timed double-click, two students with one name and emails, a dialog left open across a redraw, a damaged class-level field |
+| `e2e/smoke.mjs`, hosted build part | A26: the console under the production security policy, no violation and no request off the site |
+
 ## Interfaces reserved for later work
 
 It records the smallest additions later work needs, so this change does not have to be reworked.
@@ -544,7 +690,8 @@ It records the smallest additions later work needs, so this change does not have
 ### PR #10: Presentation Draw
 
 No longer reserved. The logic and storage are implemented (PR 10a) and described in
-"Presentation Draw storage" below. The screens are PR 10b. The design sketched here earlier (a
+"Presentation Draw storage" above. The teacher console is implemented (PR 10b-2, "The teacher
+console" above). The student display is PR 10b-3. The design sketched here earlier (a
 separate `sessions` store, database version 2) was replaced: it could not be rolled back.
 
 ### PR #11: Theme Engine

@@ -1,8 +1,10 @@
 /**
- * Guards for Presentation Draw (logic, storage and Classes-page safety; no screen of its own yet).
+ * Guards for Presentation Draw (logic, storage, Classes-page safety and the teacher console).
  *
  * - The presentation logic is pure: no network, no storage, no clock, no randomness of its own.
- * - It has no screen of its own yet. The Classes page uses it only for the restore preview and backup wording.
+ * - The teacher console is the only screen that can change presentation data, and only through
+ *   the services. The Classes page uses this code only for the restore preview and backup wording.
+ * - There is no student display yet.
  * - The frozen baseline used by the rollback tests is test-only and has not been edited.
  * - The database version and the Ecology wheel are untouched.
  */
@@ -70,29 +72,44 @@ describe('the presentation logic is pure', () => {
   });
 });
 
-describe('Presentation Draw has no screen of its own yet', () => {
+describe('the Presentation Draw screens', () => {
   const reaches = (file: string) => importsOf(file).some((from) => /(^|\/)presentation\//.test(from) || /(^|\/)presentations$/.test(from));
   const screens = app.filter((file) => /^src\/(pages|components|data\/[^/]+\.tsx?$)/.test(file) || file === 'src/App.tsx' || file === 'src/main.tsx');
+  /** The teacher console: one page and the components it is made of. */
+  const consoleFiles = app.filter((file) => file === 'src/pages/PresentPage.tsx' || file.startsWith('src/components/present/'));
+  const otherScreens = screens.filter((file) => !consoleFiles.includes(file));
   /** Every name a file imports from a module, types included. */
   const namesFrom = (file: string, module: RegExp) =>
     [...code(file).matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'([^']+)'/g)]
       .filter(([, , from]) => module.test(from))
       .flatMap(([, names]) => names.split(',').map((name) => name.trim().replace(/^type\s+/, '')).filter(Boolean))
       .sort();
+  /** The services that change presentation data. Each one is a single stale-safe storage step. */
+  const WRITE_SERVICES =
+    /\b(performAction|createDraw|drawTheOrder|changeDraft|renameDraw|discardDraft|setStudentPresenting|continueInNewClass|finishMoving|reopenPresentations)\b/;
 
   it('has screens to check', () => {
     expect(screens.length).toBeGreaterThan(5);
+    expect(consoleFiles).toContain('src/pages/PresentPage.tsx');
+    expect(consoleFiles.length).toBeGreaterThan(8);
   });
 
-  it('besides the local storage layer, only the Classes page uses presentation code', () => {
+  it('only the teacher console, the Classes page and the local storage layer use presentation code', () => {
+    // Replaces "besides the local storage layer, only the Classes page uses presentation code".
     const users = app.filter((file) => !file.startsWith('src/presentation/') && reaches(file));
-    expect(users.sort()).toEqual([
+    expect(users.filter((file) => !consoleFiles.includes(file)).sort()).toEqual([
       'src/data/local/idb-store.ts',
       'src/data/local/presentations.ts',
       'src/data/local/schema.ts',
       'src/data/local/store.ts',
       'src/pages/ClassesPage.tsx',
     ]);
+    // The wheel, the admin page, the shared components, the data provider and the engine never see it.
+    for (const file of app) {
+      if (/^src\/(utils|services)\//.test(file) || ['src/pages/SpinPage.tsx', 'src/pages/AdminPage.tsx', 'src/data/provider.ts', 'src/api.ts', 'src/App.tsx', 'src/main.tsx'].includes(file) || /^src\/components\/[^/]+$/.test(file)) {
+        expect(reaches(file), `${file} must not import presentation code`).toBe(false);
+      }
+    }
   });
 
   it('the Classes page takes exactly two things from it: the restore preview, and wording about backups', () => {
@@ -106,10 +123,78 @@ describe('Presentation Draw has no screen of its own yet', () => {
     expect(namesFrom(file, /(^|\/)presentation\/describe$/)).toEqual(['BACKUP_CONTAINS_ORDER', 'holdsUnrevealedOrder']);
   });
 
-  it('no screen can change presentation data', () => {
-    const writes =
-      /updatePresentation|continuePresentation|performAction|createDraw|drawTheOrder|changeDraft|renameDraw|discardDraft|setStudentPresenting|continueInNewClass|finishMoving|reopenPresentations/;
-    for (const file of screens) expect(code(file), `${file} must not change presentation data in this release`).not.toMatch(writes);
+  it('only the teacher console can change presentation data, and only through the services', () => {
+    // Replaces "no screen can change presentation data".
+    for (const file of otherScreens) expect(code(file), `${file} must not change presentation data`).not.toMatch(WRITE_SERVICES);
+    // No screen reaches around the services to the store. The services are where the token,
+    // the expected state and the single storage step are enforced.
+    for (const file of screens) {
+      expect(code(file), `${file} must not call the store's presentation writes directly`).not.toMatch(/\b(updatePresentation|continuePresentation|applyPresentationChange|planContinuation|commitPresentation)\b/);
+    }
+    // The console changes presentation data and nothing else: no roster, settings, spin, class or recovery write.
+    for (const file of consoleFiles) {
+      expect(code(file), `${file} must not write anything but presentation data`).not.toMatch(
+        /\.(updateWorkspace|createWorkspace|appendSpin|putBundles|replaceClasses|clearAll|markBackedUp|addRecoveryPoint|deleteRecoveryPoint)\s*\(/
+      );
+      expect(code(file), file).not.toMatch(/\b(addStudents|updateStudent|removeStudent|renameWorkspace|addWorkspace|deleteWorkspace|restoreBackup|applyRecoveryPoint|clearAllData|confirmBackup)\b/);
+    }
+    // Every write service the console uses is imported from the one service module.
+    for (const file of consoleFiles) {
+      const used = [...new Set(code(file).match(new RegExp(WRITE_SERVICES.source, 'g')) ?? [])].sort();
+      const imported = namesFrom(file, /(^|\/)data\/local\/presentations$/).filter((name) => WRITE_SERVICES.test(name));
+      expect(imported, `${file} uses a write service it did not import from data/local/presentations`).toEqual(used);
+    }
+  });
+
+  it('"continue in a new class" stays one storage step: no screen builds or repairs a class itself', () => {
+    for (const file of consoleFiles) {
+      expect(code(file), file).not.toMatch(/\b(buildContinuation|markMoved|markReopened|withFreshEpoch)\b/);
+    }
+    // The recovery panel asks storage where things stand before offering anything.
+    expect(code('src/components/present/Continuation.tsx')).toMatch(/\bcontinuationStatus\(/);
+    expect(code('src/components/present/Continuation.tsx')).toMatch(/\bdescribeContinuation\(/);
+  });
+
+  it('the console is local only: no network, no backend client, no storage of its own, nothing written to the tab title or the log', () => {
+    for (const file of consoleFiles) {
+      for (const forbidden of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /\bimport\s*\(/, /\bBroadcastChannel\b/, /\bindexedDB\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /document\.title/, /\bconsole\./, /document\.cookie/]) {
+        expect(code(file), `${file} must not use ${forbidden}`).not.toMatch(forbidden);
+      }
+      for (const from of importsOf(file)) {
+        expect(/(^|\/)api$/.test(from) || /(^|\/)data\/provider$/.test(from) || /(^|\/)data\/mode$/.test(from), `${file} imports ${from}`).toBe(false);
+      }
+    }
+  });
+
+  it('the address holds ids only: the console builds it in one place, from a draw id and a view name', () => {
+    const builders = consoleFiles.filter((file) => /\b(setParams|useSearchParams|useNavigate|navigate)\b/.test(code(file)));
+    expect(builders).toEqual(['src/pages/PresentPage.tsx']);
+    const page = code('src/pages/PresentPage.tsx');
+    // Nothing but these two keys is ever set, and never from a name or a title.
+    expect([...page.matchAll(/next\.set\('([^']+)'/g)].map((match) => match[1]).sort()).toEqual(['draw', 'draw', 'view']);
+    expect(page).not.toMatch(/next\.set\([^)]*(name|title)/i);
+  });
+
+  it('only the Run view is fit for mirroring, and the record carries the teacher-only warning before anything else', () => {
+    for (const file of consoleFiles) {
+      // No screen is ever called projector-safe.
+      expect(code(file), file).not.toMatch(/projector[- ]safe|safe (for|to) (the )?(projector|mirror)|safe to (project|show)/i);
+    }
+    const page = code('src/pages/PresentPage.tsx');
+    // Every view takes its projector wording from the one list in describe.ts.
+    expect(page).toMatch(/screenNotice\(SCREEN_OF\[view\]\)/);
+    expect(page).toMatch(/run: 'run'/);
+    expect(page).toMatch(/record: 'record'/);
+    const record = code('src/components/present/Record.tsx');
+    expect(record).toMatch(/screenNotice\('record'\)/);
+    // The record renders its warning and a button first; the contents come only after the teacher asks.
+    expect(record.indexOf('if (!shown)')).toBeGreaterThan(0);
+    expect(record.indexOf('if (!shown)')).toBeLessThan(record.indexOf('allNames('));
+    // The Run view never asks for every name.
+    const runFiles = ['src/components/present/RunConsole.tsx'];
+    for (const file of runFiles) expect(code(file), file).not.toMatch(/\ballNames\b/);
+    // Only the record may name everyone in the order.
+    expect(consoleFiles.filter((file) => /\ballNames\(/.test(code(file))).sort()).toEqual(['src/components/present/Record.tsx', 'src/components/present/view.ts']);
   });
 
   it('only the Classes page makes backups, and it uses the size-checked one', () => {
@@ -120,8 +205,22 @@ describe('Presentation Draw has no screen of its own yet', () => {
     expect(code('src/pages/ClassesPage.tsx')).not.toMatch(/\bexportBackup\(/);
   });
 
-  it('there is no route for it', () => {
-    expect(read('src/App.tsx')).not.toMatch(/present/i);
+  it('there is exactly one route for it, the teacher console, and no student display yet', () => {
+    // Replaces "there is no route for it".
+    const routes = [...read('src/App.tsx').matchAll(/<Route\s+path="([^"]+)"/g)].map((match) => match[1]);
+    expect(routes.filter((path) => /present/i.test(path))).toEqual(['/present']);
+    expect(routes.sort()).toEqual(['*', '/', '/admin', '/classes', '/present', '/spin']);
+    expect(app.filter((file) => /display/i.test(file))).toEqual([]);
+    // The console does not use the projector's data function to decide what to show; it has its own checked view model.
+    expect(app.filter((file) => /^src\/pages\/Present/.test(file))).toEqual(['src/pages/PresentPage.tsx']);
+  });
+
+  it('the wheel and the Classes page gain one link each and nothing else from this feature', () => {
+    for (const file of ['src/pages/SpinPage.tsx', 'src/pages/ClassesPage.tsx']) {
+      expect((read(file).match(/to="\/present"/g) ?? []).length, file).toBe(1);
+    }
+    // On the wheel's page the word appears twice: the link's address and its label.
+    expect(read('src/pages/SpinPage.tsx').match(/present/gi) ?? []).toEqual(['present', 'Present']);
   });
 });
 

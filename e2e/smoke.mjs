@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { startMockServer } from './mock-server.mjs';
+import { runPresentChecks } from './present.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ARTIFACTS = fileURLToPath(new URL('./artifacts/', import.meta.url));
@@ -1798,6 +1799,12 @@ await step('the Classes-page safety checks made no request off the site and rais
   assert.deepEqual(safetyErrors, []);
 });
 await safety.close();
+
+// ===========================================================================
+// The teacher console for Presentation Draw (PR 10b-2). A browser profile of
+// its own, with a fixed clock. See e2e/present.mjs.
+// ===========================================================================
+await runPresentChecks({ browser, app, step, shot, unnamedControls, downloadFrom, asFile, spinOnce, waitForLogStatus });
 await app.server.close();
 
 // ===========================================================================
@@ -1888,6 +1895,7 @@ await step('every route opens directly and survives a refresh on the hosted buil
     ['/spin', '[data-testid="ring-wheel"]'],
     ['/classes', '[data-testid="class-list"]'],
     ['/admin', '[data-testid="save-settings"]'],
+    ['/present', '[data-testid="present-page"][data-loading="false"]'],
   ]) {
     const response = await hp.goto(`${hosted.url}${path}`);
     assert.equal(response.status(), 200, `${path} did not load directly`);
@@ -1918,6 +1926,49 @@ await step('the hosted build runs Local Mode under its security policy with no v
   assert.equal(await hp.getByTestId('logged-spins').locator('tbody tr').count(), 1);
   assert.deepEqual(await hp.evaluate(() => window.__cspViolations), []);
   assert.deepEqual(hostedErrors, []);
+});
+
+await step('A26: the hosted build runs the teacher console under its security policy: a draw is set up, drawn and run with no violation and no request off the site', async () => {
+  const seen = [];
+  const listen = (req) => seen.push(req.url());
+  hostedContext.on('request', listen);
+  await hp.goto(`${hosted.url}/classes`);
+  await hp.getByTestId('class-list').waitFor({ timeout: 10000 });
+  for (const name of ['Gus Madeup', 'Hal Nobody', 'Ivy Pretend']) {
+    await hp.getByLabel('Student name').fill(name);
+    await hp.getByRole('button', { name: 'Add student' }).click();
+    await hp.getByTestId('roster-table').getByLabel(`Name of ${name}`).waitFor();
+  }
+  await hp.getByRole('link', { name: 'Presentations' }).click();
+  await hp.locator('[data-testid="present-page"][data-loading="false"]').waitFor({ timeout: 10000 });
+  const savedNow = () => hp.locator('[data-testid="save-status"][data-kind="saved"]');
+  await hp.getByTestId('new-draw-title').fill('Hosted check');
+  await hp.getByTestId('new-draw').click();
+  await hp.getByTestId('setup-view').waitFor();
+  await hp.getByTestId('draw-the-order').click();
+  await hp.getByTestId('confirm-yes').click();
+  await hp.getByTestId('run-view').waitFor();
+  await hp.getByTestId('reveal').click();
+  await hp.getByTestId('presenting-name').waitFor();
+  const who = (await hp.getByTestId('presenting-name').innerText()).trim();
+  assert.ok(['Gus Madeup', 'Hal Nobody', 'Ivy Pretend'].includes(who));
+  await hp.getByTestId('done').click();
+  await hp.getByTestId('nobody-presenting').waitFor();
+  await savedNow().waitFor();
+  // A reload on the hosted build keeps the draw and the progress.
+  await hp.reload();
+  await hp.locator('[data-testid="present-page"][data-loading="false"]').waitFor({ timeout: 10000 });
+  assert.equal((await hp.getByTestId('run-progress').innerText()).trim(), '1 of 3 done. 1 presented today.');
+  await hp.getByTestId('tab-record').click();
+  await hp.getByTestId('show-record').click();
+  await hp.getByTestId('verify-order').click();
+  assert.equal((await hp.getByTestId('verify-current').innerText()).trim(), 'The stored order matches its seed.');
+  hostedContext.off('request', listen);
+  assert.deepEqual(await hp.evaluate(() => window.__cspViolations), []);
+  assert.deepEqual(hostedErrors, []);
+  assert.deepEqual(seen.filter((url) => !url.startsWith(hosted.url) && !/^(data|blob):/.test(url)), [], 'the console made a request off the site');
+  // No address the console showed carries a name or a title.
+  assert.match(hp.url(), /\/present\?draw=[0-9a-f-]{36}&view=record$/);
 });
 
 await step('the hosted page cannot send data to its own host or to any other site', async () => {

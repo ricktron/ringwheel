@@ -442,8 +442,11 @@ export const SpinPage = () => {
           <h1 className="text-4xl font-extrabold text-sun md:text-5xl">Ringwheel</h1>
           <p className="text-ink-dim">Classroom spinner</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <ApiStatusIndicator />
+          <Link to="/present" className="btn">
+            Presentations
+          </Link>
           <Link to="/classes" className="btn">
             Classes
           </Link>

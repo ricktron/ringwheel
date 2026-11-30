@@ -398,8 +398,11 @@ export const ClassesPage = () => {
     <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-4xl font-extrabold text-sun">Classes and backups</h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <ApiStatusIndicator />
+          <Link to="/present" className="btn">
+            Presentations
+          </Link>
           <Link to="/admin" className="btn">
             Admin
           </Link>
