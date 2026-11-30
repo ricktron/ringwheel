@@ -31,15 +31,21 @@ Presentations are kept in this browser, in either mode.
 
 - [ ] Open Presentations and check the class named at the top is the one you mean to use.
 - [ ] The line under the class says "Today is" with the right date.
-- [ ] Open the draw. You should be on the Run view, which says "This view shows only names you
-      have revealed." Mirror that view, and no other. The Record is teacher only: it shows the
-      whole order.
+- [ ] Open the draw. You should be on the Run view. For the projector, use the student display
+      (next item). If you cannot, the Run view may be mirrored instead, but only if you do not
+      hold Peek while it is mirrored. The Record and Peek are teacher only: they show the whole order.
 - [ ] Mark anyone absent with "Absent today, and other students", then close the list again.
 - [ ] "Reveal next presenter", then "Done". After each press the green line should say "Saved."
       If it says "NOT SAVED", nothing was changed: read the reason on the same line.
 - [ ] If a banner says the presentation history is filling up, you can keep working. When it is
       full, "Continue in a new class" keeps every order and record.
 - [ ] A backup made while a draw is unfinished contains the order. Keep that file private.
+- [ ] Using a projector window: on the Run view press "Open the student display", drag that window
+      to the projector and make it full screen. It should say "Presentations will begin shortly"
+      or show the presenter. Reveal on the console and check the display changes within a few
+      seconds. Show the display window on the projector, not the console.
+- [ ] Keyboard shortcuts start off. Turn them on with the switch only if you want them, and only
+      after any typing is done.
 
 ## Before class, Connected Mode (about two minutes)
 
@@ -65,7 +71,7 @@ Presentations are kept in this browser, in either mode.
 ## After a frontend deploy
 
 - [ ] The checks under "Before class, Local Mode" pass on the deployed site.
-- [ ] `/spin`, `/classes`, `/present` and `/admin` each open directly and survive a refresh.
+- [ ] `/spin`, `/classes`, `/present`, `/present/display` and `/admin` each open directly and survive a refresh.
 - [ ] A first visit in a private window starts in Local Mode with nothing configured.
 
 ## If something is wrong

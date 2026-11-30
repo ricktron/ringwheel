@@ -9,7 +9,7 @@
  * for mirroring, so nothing `runView` returns may contain the name of a
  * presenter the class has not been shown.
  */
-import { PASS_OVER_BY_CODE, nextUp, passOverReason, type EligibilityContext, type PassOverReason } from '../../presentation/eligibility';
+import { PASS_OVER_BY_CODE, nextOnDeck, nextUp, passOverReason, type EligibilityContext, type PassOverReason } from '../../presentation/eligibility';
 import { ENTRY_STATUS_LABEL, PASS_OVER_LABEL, SKIP_REASON_LABEL, undoLabel, type Names } from '../../presentation/describe';
 import { lastUndoable } from '../../presentation/replay';
 import { planSchedule, slotsFor } from '../../presentation/schedule';
@@ -147,6 +147,8 @@ export interface RunView {
   doneToday: number;
   /** The presenter a Reveal would show. A place in the draw, never a name. */
   nextEntry: number | null;
+  /** The presenter "Show next on deck" would show, when nobody is on deck yet. A place in the draw, never a name. */
+  deckEntry: number | null;
   /** One line about who is next. Counts and reasons only. */
   nextLine: string;
   /** The most recent action Undo would reverse, with a label that names only revealed presenters. */
@@ -189,6 +191,7 @@ export function runView(draw: PresentationDraw, roster: RosterStudent[], ctx: El
     total,
     doneToday,
     nextEntry: archived ? null : next.entry,
+    deckEntry: archived || !draw.order || onDeck >= 0 ? null : nextOnDeck(draw, ctx),
     nextLine,
     undo,
     progressLine: `${done} of ${total} done. ${doneToday} presented today.`,
@@ -339,4 +342,68 @@ export function peopleRows(draw: PresentationDraw, roster: RosterStudent[], ctx:
     if (!draw.entries.some((entry) => entry.studentId === student.id)) rows.push(base(student.id, labels.get(student.id) ?? student.name, null, true));
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.studentId.localeCompare(b.studentId));
+}
+
+// ---------------------------------------------------------------------------
+// Peek (teacher only)
+// ---------------------------------------------------------------------------
+
+export interface PeekRow {
+  entry: number;
+  name: string;
+  /** Why a Reveal would pass them over today, or null if they are next in line. */
+  passOver: PassOverReason | null;
+  onDeck: boolean;
+}
+
+/**
+ * The next presenters in the working order, with any reason they would be
+ * passed over today. Teacher only: this is the order the class has not seen.
+ * Names are as written on the roster; two with one name are numbered.
+ */
+export function peekRows(draw: PresentationDraw, roster: RosterStudent[], ctx: EligibilityContext, count = 5): PeekRow[] {
+  const labels = rosterLabels(roster, false);
+  const rows: PeekRow[] = [];
+  for (const index of draw.sequence) {
+    const entry = draw.entries[index];
+    if (entry.status !== 'waiting' && entry.status !== 'on_deck') continue;
+    rows.push({ entry: index, name: entryName(draw, index, labels), passOver: passOverReason(draw, index, ctx), onDeck: entry.status === 'on_deck' });
+    if (rows.length >= count) break;
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// The record as a spreadsheet (teacher only)
+// ---------------------------------------------------------------------------
+
+export const RECORD_CSV_HEADER = ['Draw', 'Place drawn', 'Presenter', 'Added later', 'Place now', 'Status', 'Done on', 'Reason', 'Revealed', 'Held until'];
+
+/**
+ * One row per presenter, in the order that was drawn, then anyone added
+ * later. Rows only: the page writes them with the shared CSV writer, which
+ * prefixes cells that start with a formula character (its known gaps are
+ * described in docs/LOCAL_MODE.md).
+ */
+export function recordRows(draw: PresentationDraw, roster: RosterStudent[]): string[][] {
+  if (!draw.order) return [RECORD_CSV_HEADER];
+  const labels = rosterLabels(roster);
+  const drawnCount = draw.order.inputIds.length;
+  const places = [...draw.order.drawn, ...draw.entries.map((_, index) => index).filter((index) => index >= drawnCount)];
+  const rows = places.map((index, place) => {
+    const entry = draw.entries[index];
+    return [
+      draw.title,
+      index >= drawnCount ? '' : String(place + 1),
+      entryName(draw, index, labels),
+      index >= drawnCount ? 'yes' : '',
+      String(draw.sequence.indexOf(index) + 1),
+      ENTRY_STATUS_LABEL[entry.status],
+      entry.completedOn ?? '',
+      entry.skipReason ? SKIP_REASON_LABEL[entry.skipReason] : '',
+      entry.revealedAt ? 'yes' : 'no',
+      entry.notBefore ?? '',
+    ];
+  });
+  return [RECORD_CSV_HEADER, ...rows];
 }

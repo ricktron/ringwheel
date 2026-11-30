@@ -67,20 +67,25 @@ export const HIDDEN_NOT_LOCKED = "Hidden from the projector, not locked. Anyone 
 
 export const BACKUP_CONTAINS_ORDER = 'A backup of a class with an unfinished draw contains the order.';
 
-/** For the one teacher view that is meant to be mirrored. */
-export const MIRROR_NOTE = 'This view shows only names you have revealed.';
+/**
+ * For the Run view. It shows only revealed names unless Peek is held, so it is
+ * never described as safe to mirror without that condition, and it points to
+ * the student display, which is the projector view.
+ */
+export const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek. For the projector, use the student display.';
 
 /** For any screen that shows names that have not been revealed. */
 export const TEACHER_ONLY_WARNING = 'Teacher only. This screen shows names that have not been revealed. Do not show it on the projector.';
 
 /** For the other teacher screens. They are not described as fit for the projector. */
-export const TEACHER_SCREEN_NOTE = 'Teacher screen. Switch to the Run view before mirroring to the projector.';
+export const TEACHER_SCREEN_NOTE = 'Teacher screen. For the projector, use the student display: open it from the Run view.';
 
 export type PresentScreen = 'run' | 'display' | 'home' | 'eligibility' | 'setup' | 'schedule' | 'record' | 'peek';
 
 /**
- * Who each screen is for. Only the default Run view is treated as fit for
- * routine mirroring, and the student display is the projector's own view.
+ * Who each screen is for. The student display is the projector's own view.
+ * The Run view is the only teacher view that may be mirrored, and only while
+ * Peek is not held ('mirror_ok' means exactly that, never "safe").
  * Every other screen is a teacher screen, whether or not it shows the order.
  */
 export const PRESENT_SCREENS: Record<PresentScreen, { audience: 'projector' | 'mirror_ok' | 'teacher'; showsUnrevealedOrder: boolean }> = {
@@ -402,3 +407,35 @@ export function describeClassLogEntry(entry: ClassLogEntry, names: Pick<Names, '
       return 'Presentations were reopened in this class.';
   }
 }
+
+// ---------------------------------------------------------------------------
+// The student display, Peek and the record export
+// ---------------------------------------------------------------------------
+
+/** Everything the student display can say. It never says anything else, and it names only revealed presenters. */
+export const DISPLAY_TEXT = {
+  presenting: 'Presenting now',
+  onDeck: 'On deck',
+  begin: 'Presentations will begin shortly',
+  between: 'Next presenter coming up',
+  finished: 'All presentations are complete',
+  paused: 'Presentations are paused',
+  notConnected: 'This display is not showing a presentation. Open it from the Run view on the Presentations page.',
+  noStorage: "This display cannot read this browser's storage. Mirror the Run view instead, and do not hold Peek while it is mirrored.",
+  unreadable: 'The display cannot read the presentation right now. It will try again.',
+  damaged: 'The presentation record could not be read. Nothing is shown.',
+} as const;
+
+/** "Presentation 7 of 24": the next one, counting those done. */
+export function displayProgress(done: number, total: number, presenting: boolean): string {
+  if (total === 0) return '';
+  const current = Math.min(total, done + (presenting ? 1 : 0));
+  return presenting ? `Presentation ${current} of ${total}` : `${done} of ${total} done`;
+}
+
+/** Shown with Peek, on top of the teacher-only warning. */
+export const PEEK_MIRROR_WARNING = 'Do not use Peek while this screen is mirrored to the projector.';
+
+/** What the record export is, and what it is not. */
+export const RECORD_CSV_NOTE =
+  'A classroom record to read or print: who presented, in what order, and what happened. It is not a backup. RingWheel cannot restore anything from it.';

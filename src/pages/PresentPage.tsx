@@ -29,7 +29,7 @@ const VIEW_LABEL: Record<PresentView, string> = {
   setup: 'Order',
   record: 'Record',
 };
-/** Which wording about the projector each view carries. Only Run is fit for mirroring. */
+/** Which wording about the projector each view carries. Only Run may be mirrored, and only while Peek is not held. */
 const SCREEN_OF: Record<PresentView, PresentScreen> = {
   home: 'home',
   students: 'eligibility',

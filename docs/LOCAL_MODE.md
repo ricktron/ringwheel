@@ -203,7 +203,12 @@ Guarantees, each covered by a test:
 - A delete, replace or undo is refused, with nothing changed, if the class is no longer what
   the page showed. See "Destructive actions and other tabs" above.
 - A backup is recorded only on the teacher's confirmation, never by the download starting.
-- Exported CSV cells that a spreadsheet would treat as a formula are neutralized.
+- Exported CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed
+  with an apostrophe, so a spreadsheet shows them as text. Known gap (2026-11-30): a value that
+  hides a formula behind a leading control character is not prefixed; in LibreOffice Calc's
+  default import, a name beginning with an invisible NUL character followed by `=1+1` was run as a
+  formula. Such a value can only arrive through an edited backup or roster file. A correction is
+  proposed for the owner's decision; until then, do not claim every formula is prevented.
 - A CSV import shows what would be added and what would be skipped, and why, before adding.
 - The same student is recognized by email when both entries have one, otherwise by name.
   Two students with the same name and different emails are two people.
@@ -236,11 +241,12 @@ is not remembered across a reload. That belongs to Presentation Draw (PR #10).
 
 ## Presentation Draw storage
 
-Status: logic and storage (PR 10a), Classes-page safety (PR 10b-1) and the teacher console
-(PR 10b-2, the Presentations page at `/present`). **There is no student display yet**: that is
-PR 10b-3, with keyboard shortcuts, Peek, "on deck" and the record export. The Classes page uses
-this code for two things only: the restore preview and the size-checked backup. This section is
-the storage contract. The screens are described in "The teacher console" below.
+Status: logic and storage (PR 10a), Classes-page safety (PR 10b-1), the teacher console
+(PR 10b-2, the Presentations page at `/present`), and the student display with Reveal on deck,
+Peek, keyboard shortcuts and the record export (PR 10b-3, `/present/display`). The Classes page
+uses this code for two things only: the restore preview and the size-checked backup. This
+section is the storage contract. The screens are described in "The teacher console" and "The
+student display" below.
 
 Presentation Draw puts a class into a random speaking order for an assignment and tracks who
 has presented. It is separate from the Ecology wheel: it does not change the spin engine, the
@@ -254,7 +260,10 @@ student queue or the "In queue" checkbox, and decisions D1 to D11 are untouched.
 | `src/data/local/presentations.ts` | The operations the screens call. Each write is one stale-safe step. `continuationStatus` and `restoreImpact` only read. |
 | `src/pages/PresentPage.tsx`, `src/components/present/` | The teacher console. The only screens that change presentation data, and only through the services above. |
 | `src/components/present/view.ts` | What each view shows, as pure functions (`runView`, `listRows`, `scheduleSummary`, `peopleRows`). Unit-tested without a browser. |
-| `src/components/present/useConsole.ts` | The one place a press becomes a write: token, "Saved." only after storage accepts, refuse and re-read on a stale view, never retry. |
+| `src/components/present/useConsole.ts` | The one place a press becomes a write: token, "Saved." only after storage accepts, refuse and re-read on a stale view, never retry. After each saved press it sends the display a notice. |
+| `src/pages/PresentDisplayPage.tsx`, `src/components/present/displayView.ts` | The student display and its pure view model. Read-only. |
+| `src/data/local/display-reader.ts` | The display's read-only view of browser storage. Never creates, upgrades or writes the database. |
+| `src/components/present/sync.ts` | The cross-window notice: "look again", and nothing else. |
 | `src/presentation/describe.ts` | Every label and sentence: statuses, the fixed reasons, one sentence per event, the capacity line, what to offer after a continuation, and the projector wording. Pure. It prints only names the caller hands it. |
 | `src/data/local/store.ts`, `idb-store.ts` | `updatePresentation`, the only way presentation data is changed. |
 | `tests/compat/baseline-a785855/` | Frozen copy of the storage code as it shipped before this feature. Test-only. Never edit, never import from `src/`. |
@@ -487,15 +496,18 @@ These bind PR 10b-2 and PR 10b-3.
 | B7 | Capacity stays at 2 MiB per class. |
 | B8 | The third PR may propose Master Guide v1.2 text. That text is not approved in advance, and D1 to D11 are not changed. |
 
-**Projector safety.** Only the default Run view is treated as fit for routine mirroring. A
+**Projector safety.** The student display (`/present/display`) is the projector view. Of the
+teacher screens, only the default Run view may be mirrored, and only while Peek is not held:
+Peek shows the hidden order inside the Run view. No wording describes the Run view as safe to
+mirror without that condition, and every teacher screen points to the student display. A
 teacher screen that shows names that have not been revealed (the record, Peek) carries the
-explicit warning in `TEACHER_ONLY_WARNING` and is never described as projector-safe. The other
-teacher screens are not described as fit for the projector either. `PRESENT_SCREENS` in
-`describe.ts` is the list, and a test fails if a second screen is marked fit for mirroring.
+explicit warning in `TEACHER_ONLY_WARNING` and is never described as projector-safe.
+`PRESENT_SCREENS` in `describe.ts` is the list, and a test fails if a second screen is marked as
+one that may be mirrored, or if any sentence about mirroring the Run view omits Peek.
 
 ### Display privacy
 
-`publicView(draw, roster)` is the only data a projected display may use. It contains the
+`publicView(draw, roster)`, through `displayScreen()`, is the only data the projected display uses. It contains the
 title, the current and on-deck presenters once revealed, and counts. It never contains a name
 that has not been revealed. This protects what is on the screen. It does not hide data from
 someone with access to the browser profile: the full order is in the same storage.
@@ -554,7 +566,7 @@ creates a draw or changes who is presenting.
 | All draws | `/present` | The class's draws with status and progress in words, new draw, archive, restore from archive, discard a draft | Teacher screen |
 | Who is presenting | `/present?view=students` | Class level: "Presenting" or "Not presenting in this class", with a fixed reason. Shows "Spin queue: off" for information only | Teacher screen |
 | Setup (a draft) | `?draw=<id>&view=setup` | Title, timing with the arithmetic in a sentence, meeting dates, who is left out of this draw, "Draw the order" | Teacher screen |
-| Run | `?draw=<id>` | In class: Reveal next presenter, Done, Defer, Skip, Absent today, Undo | **The only view fit for mirroring** |
+| Run | `?draw=<id>` | In class: Reveal next presenter, Done, Show next on deck, Defer, Skip, Absent today, Undo, Peek | Shows only revealed names, **except while Peek is held**. Use the student display for the projector; mirror this view only if you cannot, and never hold Peek while it is mirrored |
 | Schedule | `?draw=<id>&view=schedule` | Estimates as counts, and schedule changes with a preview | Teacher screen |
 | Who is in | `?draw=<id>&view=people` | Leave out, put back in, and students who joined after the draw | Teacher screen |
 | Order | `?draw=<id>&view=setup` | What was drawn, and "Redraw" while nobody has been revealed | Teacher screen |
@@ -668,11 +680,29 @@ capacity line and the continuation panel are not shown for such a class, because
 record can be relied on. A view that still cannot be drawn is replaced by a plain message
 instead of a blank page.
 
-### Not in this release
+### Added in PR 10b-3: on deck, Peek, keyboard shortcuts, the record export
 
-The student display, keyboard shortcuts, Peek, "Reveal on deck" and the record's CSV export are
-PR 10b-3. A draw restored from a later build that already has someone on deck shows that name
-in the Run view (it was revealed), but there is no button for it here.
+- **Show next on deck.** One press, like Reveal. It shows the next available presenter as on
+  deck, on the console and on the student display. Only one presenter can be on deck. The Run
+  view holds the presenter's place in the draw, never the name, until they are on deck.
+- **Peek (hold).** Teacher only, and the one exception to "the Run view shows only revealed
+  names": the Run view's own note says so ("except while you hold Peek"). While the button is held (mouse, touch, Space or Enter) it
+  shows the next five presenters in the working order, with any reason they would be passed over
+  today, under `TEACHER_ONLY_WARNING` and "Do not use Peek while this screen is mirrored to the
+  projector." Nothing of it is on the page until it is held. It goes away on release (anywhere),
+  when the window loses focus, when the tab is hidden, and after 10 seconds even if still held.
+  It is off while the class is locked or the draw is archived.
+- **Keyboard shortcuts.** N reveal, D done, O on deck, U undo. **Off every time the Run view
+  opens, including after a reload**, with a visible switch. The setting is not stored (owner
+  instruction, 2026-11-30; this supersedes the "remembered in this browser" wording of B2). A key
+  does nothing while a text field, checkbox, select or any dialog has focus or is open, while it
+  is held down (repeats), or with Ctrl, Alt or Cmd. Every key goes through the same `press()` as
+  the buttons, so the unread lock, the stale-token check and the pause after a press all apply.
+- **The record export.** On the Record view, behind its teacher-only gate: "Download the record
+  (CSV)". One row per presenter in drawn order, then anyone added later. It is described as a
+  classroom record, not a backup: RingWheel cannot restore from it. It is written with the
+  shared CSV writer and its formula prefix (see the known gap under "Privacy"). The file name holds
+  the date only, no title or name.
 
 ### How it is tested
 
@@ -681,7 +711,81 @@ in the Run view (it was revealed), but there is no button for it here.
 | `tests/presentation/console-view.test.ts` | The view model: 6,000 random actions with no unrevealed name in the Run view, Undo placeholders, next-line counts, the alphabetical list, dates, schedule counts, refusal wording |
 | `tests/repo/presentation-hygiene.test.ts` | Who may import presentation code, no direct store writes from a screen, local only, ids-only addresses, only Run is fit for mirroring, the record's warning comes first, exactly one route |
 | `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students. Also failure injection around a write (F1: write fails, read-back fails, class gone), around the first read and a later one (F2), and with a dialog already open when reads start failing (F3: four dialogs, storage must not change), and the review cases: a timed double-click, two students with one name and emails, a dialog left open across a redraw, a damaged class-level field |
-| `e2e/smoke.mjs`, hosted build part | A26: the console under the production security policy, no violation and no request off the site |
+| `e2e/smoke.mjs`, hosted build part | A26: the console and the student display under the production security policy, no violation and no request off the site |
+| `tests/presentation/display-view.test.ts` | The display view model (6,000 random actions with no unrevealed name or email; a forged record shows nothing), on deck, Peek rows, the record rows and formula escaping |
+| `e2e/display.mjs` (run by `npm run test:e2e`) | A20 (display), A21 to A25: an empty browser stays empty, the display follows the console with and without notices, failures show no name, it follows a continuation, shortcuts, Peek, the record export |
+
+## The student display (PR 10b-3)
+
+`/present/display?class=<id>&draw=<id>` is what the projector shows. The teacher opens it from the
+Run view ("Open the student display"), usually in a second window on the projector screen.
+
+### What it shows
+
+Only what `displayScreen()` in `src/components/present/displayView.ts` returns:
+
+- the draw's title;
+- "Presenting now" and the presenter's name, very large, once revealed;
+- "On deck" and that name, once the teacher has shown it;
+- "Presentation 3 of 8" or "2 of 8 done";
+- otherwise one of: "Presentations will begin shortly", "Next presenter coming up",
+  "All presentations are complete", "Presentations are paused".
+
+Names are as written on the roster, never an email. It has no buttons, links or fields, writes
+nothing to the tab title, and its address holds the class id and the draw id only.
+
+A name is shown only if the class's stored record checks out (`validatePresentation`) **and** that
+presenter has been revealed. A record that does not check out shows "The presentation record could
+not be read. Nothing is shown." and no name at all.
+
+### It never writes
+
+The display runs outside `DataRoot`, which would create a starter class in an empty browser. It
+reads storage through `openReadOnly` (`src/data/local/display-reader.ts`), which opens the
+database without a version number, so it never upgrades it, abandons the opening if the database
+does not exist yet, so it never creates it, and only starts read-only transactions. Opened in a
+completely empty browser, the display leaves no database, no web storage and no cookie behind
+(tested).
+
+### How it keeps up
+
+A notice from the console says only "look again". The display then reads storage, which is the
+only source of truth, so a missed, late or forged notice cannot put anything on screen that
+storage does not hold. Three triggers:
+
+1. a same-origin `BroadcastChannel` notice, sent after every press storage accepted;
+2. the display window regaining focus or becoming visible;
+3. a timer, every 3 seconds, as the fallback.
+
+With notices blocked entirely, the display still catches up within about 3 seconds (tested).
+
+### Continuing in a new class
+
+When the class it is showing is marked as continued, the display asks `continuationStatus` (which
+only reads) where it went. If the new class is there and holds the same draw, the display moves to
+it by itself, replaces the class id in its address, and carries on at the same presenter. It is
+not reopened.
+
+### When something is wrong
+
+| Situation | The display says | Names shown |
+| --- | --- | --- |
+| No class or draw in the address, the class or draw is not here, or the browser has no classes | "This display is not showing a presentation. Open it from the Run view on the Presentations page." | None |
+| Storage cannot be read right now | "The display cannot read the presentation right now. It will try again." | None, not even the last one shown |
+| The stored record does not check out | "The presentation record could not be read. Nothing is shown." | None |
+| The browser has no IndexedDB | "This display cannot read this browser's storage. Mirror the Run view instead, and do not hold Peek while it is mirrored." | None |
+
+It never says anything about saving: it saves nothing.
+
+### Limits
+
+- A console in a browser that keeps data in memory only (a private window that refused storage)
+  cannot be seen by a separate display window. Mirror the Run view instead, and do not hold Peek
+  while it is mirrored: Peek is the one part of the Run view that shows the hidden order.
+- The display and the console must be in the same browser profile on the same computer. Nothing
+  is sent between computers.
+- Hidden from the projector is not locked: anyone who can use this browser can open the record.
+
 
 ## Interfaces reserved for later work
 
@@ -691,7 +795,7 @@ It records the smallest additions later work needs, so this change does not have
 
 No longer reserved. The logic and storage are implemented (PR 10a) and described in
 "Presentation Draw storage" above. The teacher console is implemented (PR 10b-2, "The teacher
-console" above). The student display is PR 10b-3. The design sketched here earlier (a
+console" above), and so is the student display (PR 10b-3, "The student display" above). The design sketched here earlier (a
 separate `sessions` store, database version 2) was replaced: it could not be rolled back.
 
 ### PR #11: Theme Engine

@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { performAction } from '../../data/local/presentations';
 import type { DrawAction } from '../../presentation/actions';
 import { SKIP_REASON_LABEL } from '../../presentation/describe';
 import { SKIP_REASONS, type SkipReason } from '../../presentation/types';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { DrawViewProps } from './props';
+import { Peek } from './Peek';
+import { SHORTCUTS, shortcutFor, type ShortcutAction } from './shortcuts';
+import { displayAddress } from './sync';
 import { listRows, longDate, nextMeetingDate, runView } from './view';
 
 type DeferHow = 'after_next' | 'next_meeting' | 'end';
@@ -12,7 +15,8 @@ type DeferHow = 'after_next' | 'next_meeting' | 'end';
 type Asking = { kind: 'defer'; entry: number; name: string; presenting: boolean; seen: string } | { kind: 'skip'; entry: number; name: string; seen: string } | null;
 
 /**
- * The in-class view, and the one teacher view fit for mirroring.
+ * The in-class view. The one teacher view that may be mirrored, and only while
+ * Peek is not held; the student display is the projector view.
  *
  * As it opens it shows only names the class has already been shown: who is
  * presenting, counts, and reasons. The alphabetical list of students is closed
@@ -28,6 +32,8 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
   const asking = question && question.seen === seen ? question : null;
   const [deferHow, setDeferHow] = useState<DeferHow>('after_next');
   const [skipReason, setSkipReason] = useState<SkipReason>('will_not_present');
+  // Off whenever this view is opened, and never remembered (owner decision, 2026-11-30).
+  const [keys, setKeys] = useState(false);
 
   const ctx = { roster: workspace.students, inactive: workspace.presentation?.inactive ?? [], today };
   const view = runView(draw, workspace.students, ctx);
@@ -36,6 +42,26 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
   const stopped = disabled || archived;
 
   const act = (action: DrawAction, saved?: string) => press(({ store, classId, token, now, today: day }) => performAction(store, classId, token, draw.id, action, { now, today: day }), saved);
+
+  // What each shortcut does right now. Read at the moment of the key press, so a key always acts on the view on screen.
+  const shortcuts = useRef<Record<ShortcutAction, () => void>>({ reveal: () => undefined, done: () => undefined, on_deck: () => undefined, undo: () => undefined });
+  shortcuts.current = {
+    reveal: () => !stopped && view.presentingEntry === null && view.nextEntry !== null && void act({ type: 'reveal', entry: view.nextEntry }),
+    done: () => !stopped && view.presentingEntry !== null && void act({ type: 'done', entry: view.presentingEntry }),
+    on_deck: () => !stopped && view.deckEntry !== null && void act({ type: 'on_deck', entry: view.deckEntry }),
+    undo: () => !disabled && view.undo !== null && void act({ type: 'undo', event: view.undo.event }, 'Saved. The action was undone. It stays in the record.'),
+  };
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (event: KeyboardEvent) => {
+      const action = shortcutFor(event, document);
+      if (!action) return;
+      event.preventDefault();
+      shortcuts.current[action]();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keys]);
 
   const confirm = async () => {
     const question = asking;
@@ -129,6 +155,15 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
         >
           Skip…
         </button>
+        <button
+          type="button"
+          className="btn px-4 py-3 text-lg"
+          disabled={stopped || view.deckEntry === null}
+          onClick={() => view.deckEntry !== null && act({ type: 'on_deck', entry: view.deckEntry })}
+          data-testid="on-deck"
+        >
+          Show next on deck
+        </button>
         <button type="button" className="btn px-4 py-3 text-lg" aria-expanded={listOpen} aria-controls="student-list" onClick={() => setListOpen(!listOpen)} data-testid="toggle-list">
           {listOpen ? 'Close the list of students' : 'Absent today, and other students…'}
         </button>
@@ -148,6 +183,22 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
             </span>
           )}
         </span>
+        <Peek draw={draw} roster={workspace.students} ctx={ctx} disabled={stopped} />
+      </section>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3" aria-label="Display and keyboard">
+        <a className="btn" href={displayAddress(workspace.id, draw.id)} target="ringwheel-display" rel="noopener" data-testid="open-display">
+          Open the student display
+        </a>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={keys} onChange={(event) => setKeys(event.target.checked)} data-testid="shortcuts-switch" />
+          <span>Keyboard shortcuts (off each time this page opens)</span>
+        </label>
+        {keys && (
+          <p className="w-full text-sm" data-testid="shortcuts-help">
+            {SHORTCUTS.map((shortcut) => `${shortcut.key}: ${shortcut.label}`).join('. ')}. Keys do nothing while you are typing or a question is open.
+          </p>
+        )}
       </section>
       {view.presentingEntry !== null && !stopped && (
         <p className="text-sm text-ink-dim">Mark the current presenter Done, or defer or skip them, before revealing the next.</p>

@@ -76,7 +76,9 @@ describe('the Presentation Draw screens', () => {
   const reaches = (file: string) => importsOf(file).some((from) => /(^|\/)presentation\//.test(from) || /(^|\/)presentations$/.test(from));
   const screens = app.filter((file) => /^src\/(pages|components|data\/[^/]+\.tsx?$)/.test(file) || file === 'src/App.tsx' || file === 'src/main.tsx');
   /** The teacher console: one page and the components it is made of. */
-  const consoleFiles = app.filter((file) => file === 'src/pages/PresentPage.tsx' || file.startsWith('src/components/present/'));
+  /** The student display: its page and its pure view model. It is kept apart from the console and may only read. */
+  const displayFiles = ['src/pages/PresentDisplayPage.tsx', 'src/components/present/displayView.ts'];
+  const consoleFiles = app.filter((file) => (file === 'src/pages/PresentPage.tsx' || file.startsWith('src/components/present/')) && !displayFiles.includes(file));
   const otherScreens = screens.filter((file) => !consoleFiles.includes(file));
   /** Every name a file imports from a module, types included. */
   const namesFrom = (file: string, module: RegExp) =>
@@ -97,7 +99,7 @@ describe('the Presentation Draw screens', () => {
   it('only the teacher console, the Classes page and the local storage layer use presentation code', () => {
     // Replaces "besides the local storage layer, only the Classes page uses presentation code".
     const users = app.filter((file) => !file.startsWith('src/presentation/') && reaches(file));
-    expect(users.filter((file) => !consoleFiles.includes(file)).sort()).toEqual([
+    expect(users.filter((file) => !consoleFiles.includes(file) && !displayFiles.includes(file)).sort()).toEqual([
       'src/data/local/idb-store.ts',
       'src/data/local/presentations.ts',
       'src/data/local/schema.ts',
@@ -155,11 +157,15 @@ describe('the Presentation Draw screens', () => {
     expect(code('src/components/present/Continuation.tsx')).toMatch(/\bdescribeContinuation\(/);
   });
 
-  it('the console is local only: no network, no backend client, no storage of its own, nothing written to the tab title or the log', () => {
-    for (const file of consoleFiles) {
-      for (const forbidden of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /\bimport\s*\(/, /\bBroadcastChannel\b/, /\bindexedDB\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /document\.title/, /\bconsole\./, /document\.cookie/]) {
+  it('the console and the display are local only: no network, no backend client, no storage of their own, nothing written to the tab title or the log', () => {
+    // Rule changed in PR 10b-3: the one cross-window notice lives in sync.ts, and only there.
+    for (const file of [...consoleFiles, ...displayFiles]) {
+      for (const forbidden of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /\bimport\s*\(/, /\blocalStorage\b/, /\bsessionStorage\b/, /document\.title/, /\bconsole\./, /document\.cookie/]) {
         expect(code(file), `${file} must not use ${forbidden}`).not.toMatch(forbidden);
       }
+      if (file !== 'src/components/present/sync.ts') expect(code(file), `${file} must not use BroadcastChannel`).not.toMatch(/\bBroadcastChannel\b/);
+      // Only the display page touches the browser database, and only to hand it to the read-only reader.
+      if (file !== 'src/pages/PresentDisplayPage.tsx') expect(code(file), `${file} must not use indexedDB`).not.toMatch(/\bindexedDB\b/);
       for (const from of importsOf(file)) {
         expect(/(^|\/)api$/.test(from) || /(^|\/)data\/provider$/.test(from) || /(^|\/)data\/mode$/.test(from), `${file} imports ${from}`).toBe(false);
       }
@@ -205,14 +211,83 @@ describe('the Presentation Draw screens', () => {
     expect(code('src/pages/ClassesPage.tsx')).not.toMatch(/\bexportBackup\(/);
   });
 
-  it('there is exactly one route for it, the teacher console, and no student display yet', () => {
-    // Replaces "there is no route for it".
+  it('there are exactly two routes for it: the teacher console, and the student display outside the data root', () => {
+    // Replaces "there is exactly one route for it, and no student display yet" (PR 10b-3).
     const routes = [...read('src/App.tsx').matchAll(/<Route\s+path="([^"]+)"/g)].map((match) => match[1]);
-    expect(routes.filter((path) => /present/i.test(path))).toEqual(['/present']);
-    expect(routes.sort()).toEqual(['*', '/', '/admin', '/classes', '/present', '/spin']);
-    expect(app.filter((file) => /display/i.test(file))).toEqual([]);
-    // The console does not use the projector's data function to decide what to show; it has its own checked view model.
-    expect(app.filter((file) => /^src\/pages\/Present/.test(file))).toEqual(['src/pages/PresentPage.tsx']);
+    expect(routes.filter((path) => /present/i.test(path)).sort()).toEqual(['/present', '/present/display']);
+    expect(routes.sort()).toEqual(['*', '*', '/', '/admin', '/classes', '/present', '/present/display', '/spin']);
+    expect(app.filter((file) => /^src\/pages\/Present/.test(file)).sort()).toEqual(['src/pages/PresentDisplayPage.tsx', 'src/pages/PresentPage.tsx']);
+    // DataRoot makes a starter class in an empty browser. The display route is declared where DataRoot is not.
+    const appCode = code('src/App.tsx');
+    const pages = appCode.slice(appCode.indexOf('function AppPages'), appCode.indexOf('function App()'));
+    const top = appCode.slice(appCode.indexOf('function App()'));
+    expect(pages).toMatch(/<DataRoot>/);
+    expect(pages).not.toMatch(/present\/display/);
+    expect(top).toMatch(/<Route path="\/present\/display" element=\{<PresentDisplayPage \/>\} \/>/);
+    expect(top).not.toMatch(/DataRoot/);
+  });
+
+  it('the student display can only read: no data root, no write, no write service, and storage opened read-only', () => {
+    for (const file of displayFiles) {
+      const text = code(file);
+      for (const from of importsOf(file)) {
+        expect(/(^|\/)data\/(context|DataRoot|provider|mode)$/.test(from) || /(^|\/)(idb-store|workspaces|store)$/.test(from), `${file} imports ${from}`).toBe(false);
+      }
+      expect(text, file).not.toMatch(/\buseData\b|\bDataRoot\b|\bensureWorkspace\b|\bIndexedDbStore\b/);
+      expect(text, file).not.toMatch(/\b(updatePresentation|continuePresentation|updateWorkspace|createWorkspace|putBundles|replaceClasses|appendSpin|clearAll|markBackedUp|addRecoveryPoint|deleteRecoveryPoint)\b/);
+      expect(text, file).not.toMatch(/\b(performAction|createDraw|drawTheOrder|changeDraft|renameDraw|discardDraft|setStudentPresenting|continueInNewClass|finishMoving|reopenPresentations|noticeChanged)\b/);
+    }
+    const page = 'src/pages/PresentDisplayPage.tsx';
+    expect(namesFrom(page, /(^|\/)presentations$/)).toEqual(['continuationStatus']);
+    expect(namesFrom(page, /(^|\/)display-reader$/)).toEqual(['NoClassesHereError', 'ReadOnlyStore', 'openReadOnly']);
+    // What it names on screen comes only from the checked view model.
+    expect(namesFrom('src/components/present/displayView.ts', /(^|\/)presentation\/public-view$/)).toEqual(['publicView']);
+    expect(namesFrom('src/components/present/displayView.ts', /(^|\/)presentation\/validate$/)).toEqual(['validatePresentation']);
+    // The address: a class id and a draw id, nothing else, set in exactly one place.
+    expect([...code(page).matchAll(/\bsetParams\(/g)].length).toBe(1);
+    expect([...code(page).matchAll(/setParams\(\{([^}]*)\}/g)].map((match) => match[1].replace(/\s/g, ''))).toEqual(['class:id,draw:drawId']);
+    expect(code(page)).not.toMatch(/URLSearchParams|history\.|location\.(href|search|assign|replace)/);
+
+    const reader = code('src/data/local/display-reader.ts');
+    expect(reader).not.toMatch(/readwrite|versionchange'|\.put\(|\.add\(|\.delete\(|\.clear\(|createObjectStore|deleteDatabase|createIndex/);
+    // Opened without a version, so it is never upgraded; a database that is not there is never created.
+    expect([...reader.matchAll(/factory\.open\(([^)]*)\)/g)].map((match) => match[1])).toEqual(['name']);
+    expect(reader).toMatch(/req\.transaction\?\.abort\(\)/);
+    expect(reader).toMatch(/db\.transaction\(\['workspaces'\], 'readonly'\)/);
+    expect([...reader.matchAll(/db\.transaction\(/g)].length).toBe(1);
+  });
+
+  it('a cross-window notice carries nothing: it only tells the display to read storage again', () => {
+    const sync = code('src/components/present/sync.ts');
+    expect([...sync.matchAll(/postMessage\(([^)]*)\)/g)].map((match) => match[1])).toEqual(['SYNC_NOTICE']);
+    expect(sync).toMatch(/export const SYNC_NOTICE = 'changed';/);
+    // The display never looks inside a notice.
+    expect(sync).toMatch(/channel\.onmessage = \(\) => lookAgain\(\);/);
+    // Only the save hook sends one, after storage accepted a write.
+    expect(consoleFiles.filter((file) => /\bnoticeChanged\(/.test(code(file))).sort()).toEqual(['src/components/present/sync.ts', 'src/components/present/useConsole.ts']);
+    // The display's address is built in one place, from ids.
+    expect(sync).toMatch(/new URLSearchParams\(\{ class: classId, draw: drawId \}\)/);
+  });
+
+  it('keyboard shortcuts are off on every page load and are never remembered', () => {
+    const run = code('src/components/present/RunConsole.tsx');
+    expect(run).toMatch(/const \[keys, setKeys\] = useState\(false\);/);
+    expect(run).not.toMatch(/setKeys\(true\)/);
+    // Held keys, modifier keys, fields and dialogs all return "no shortcut" before any key is looked at.
+    const keys = code('src/components/present/shortcuts.ts');
+    expect(keys).toMatch(/if \(event\.repeat \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return null;\s*if \(busyElsewhere\(event\.target, doc\)\) return null;/);
+  });
+
+  it('on the Run view, only Peek can name a presenter who has not been revealed, and only while it is held', () => {
+    // The Run view itself never asks for every name; its children are checked too.
+    const children = importsOf('src/components/present/RunConsole.tsx').filter((from) => /^\.\/[A-Z]/.test(from)).map((from) => `src/components/present/${from.slice(2)}.tsx`);
+    const naming = children.filter((file) => /\b(allNames|peekRows|recordRows)\b/.test(code(file)));
+    expect(naming).toEqual(['src/components/present/Peek.tsx']);
+    const peek = code('src/components/present/Peek.tsx');
+    // The names are computed only inside the branch that renders while held.
+    expect(peek.match(/\bpeekRows\(/g)?.length).toBe(1);
+    expect(peek.indexOf('{shown && (')).toBeGreaterThan(0);
+    expect(peek.indexOf('peekRows(')).toBeGreaterThan(peek.indexOf('{shown && ('));
   });
 
   it('the wheel and the Classes page gain one link each and nothing else from this feature', () => {

@@ -13,6 +13,8 @@ import {
   HIDDEN_NOT_LOCKED,
   INACTIVE_REASON_LABEL,
   MIRROR_NOTE,
+  DISPLAY_TEXT,
+  PEEK_MIRROR_WARNING,
   PASS_OVER_LABEL,
   PRESENT_SCREENS,
   SKIP_REASON_LABEL,
@@ -159,7 +161,15 @@ describe('events', () => {
 describe('projector wording', () => {
   const screens = Object.keys(PRESENT_SCREENS) as PresentScreen[];
 
-  it('only the default Run view is treated as fit for mirroring; the student display is the projector view', () => {
+  it('the student display is the projector view; any wording about mirroring the Run view carries the Peek condition', () => {
+    // Every sentence the app can show that talks about mirroring or the projector, checked in one place.
+    const sentences = [MIRROR_NOTE, TEACHER_ONLY_WARNING, screenNotice('home'), ...Object.values(DISPLAY_TEXT), PEEK_MIRROR_WARNING];
+    for (const sentence of sentences) {
+      if (/Run view/.test(sentence) && /mirror/i.test(sentence)) expect(sentence, sentence).toMatch(/Peek/);
+      expect(sentence, sentence).not.toMatch(/safe/i);
+    }
+    expect(MIRROR_NOTE).toMatch(/For the projector, use the student display\./);
+    expect(screenNotice('setup')).toMatch(/For the projector, use the student display/);
     expect(screens.filter((screen) => PRESENT_SCREENS[screen].audience === 'mirror_ok')).toEqual(['run']);
     expect(screens.filter((screen) => PRESENT_SCREENS[screen].audience === 'projector')).toEqual(['display']);
     expect(screens.filter((screen) => PRESENT_SCREENS[screen].audience === 'teacher').sort()).toEqual(['eligibility', 'home', 'peek', 'record', 'schedule', 'setup']);
@@ -181,8 +191,8 @@ describe('projector wording', () => {
       if (PRESENT_SCREENS[screen].audience === 'teacher') expect(screenNotice(screen), screen).not.toMatch(/safe|projector-ready|can be shown/i);
     }
     expect(screenNotice('run')).toBe(MIRROR_NOTE);
-    expect(MIRROR_NOTE).toBe('This view shows only names you have revealed.');
-    expect(screenNotice('home')).toMatch(/Switch to the Run view before mirroring/);
+    expect(MIRROR_NOTE).toBe('This view shows only names you have revealed, except while you hold Peek. For the projector, use the student display.');
+    expect(screenNotice('home')).toBe('Teacher screen. For the projector, use the student display: open it from the Run view.');
     expect(screenNotice('display')).toBe('');
   });
 

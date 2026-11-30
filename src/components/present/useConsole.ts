@@ -30,6 +30,7 @@ import type { Workspace } from '../../data/local/schema';
 import type { WorkspaceStore } from '../../data/local/store';
 import type { DateKey, PresentationToken } from '../../presentation/types';
 import { STALE_NOTICE, describeFailure, notSavedLine, type FailureKind } from './failure';
+import { noticeChanged } from './sync';
 
 export type SaveStatus =
   | { kind: 'idle' }
@@ -230,6 +231,8 @@ export function useConsole(initial: Workspace, flash: string | null): Presentati
         }
         const said = typeof saved === 'function' ? saved() : saved;
         setStatus({ kind: 'saved', text: outcome === 'failed' ? `${said} ${SAVED_BUT_UNREAD}` : said });
+        // Tell any open student display to read storage again. The notice carries nothing else.
+        noticeChanged();
         // Let the rest of the app (the class list, the storage line) catch up.
         await refresh().catch(() => undefined);
         return true;

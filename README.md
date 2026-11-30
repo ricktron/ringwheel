@@ -5,7 +5,8 @@ for each student in a class queue. Supports veto re-spins of a single ring, a pa
 Mercy, a class roster, spin history, and an admin page for settings and ring weights.
 
 It also has Presentations: put a class into a random speaking order for an assignment, keep the
-order off the projector, reveal one presenter at a time, and track who has presented.
+order off the projector, reveal one presenter at a time on a student display, and track who has
+presented.
 
 It works immediately with no account, no backend and no token. Classes are stored in your
 browser and can be backed up to a file. A teacher who runs their own RingWheel Google Sheet can
@@ -29,7 +30,7 @@ Details, the data model and privacy notes: [docs/LOCAL_MODE.md](docs/LOCAL_MODE.
 | Spin rules | `src/utils/spin-engine.ts` | The only place a spin is decided. Pure and seeded. Shared by both modes. |
 | Data provider | `src/data/provider.ts` | The one interface pages use to read and write data |
 | Local storage | `src/data/local/` | Versioned class data in IndexedDB. Never touches the network. |
-| Presentation Draw | `src/presentation/`, `src/pages/PresentPage.tsx`, `src/components/present/` | Pure logic, and the teacher console at `/present`. Local only. Separate from the wheel. See [docs/LOCAL_MODE.md](docs/LOCAL_MODE.md). |
+| Presentation Draw | `src/presentation/`, `src/pages/Present*.tsx`, `src/components/present/` | Pure logic, the teacher console at `/present` and the read-only student display at `/present/display`. Local only. Separate from the wheel. See [docs/LOCAL_MODE.md](docs/LOCAL_MODE.md). |
 | Sheets client | `src/api.ts` | Used only in Connected Mode |
 | Backend | `gas/Code.gs` | Apps Script Web App over Google Sheets. See [gas/README.md](gas/README.md). |
 | Sheet contracts | `schema/*.csv` | Column headers and synthetic sample rows. No real student data. |
@@ -73,7 +74,7 @@ npm run mock:backend
 | `npm run lint` | ESLint |
 | `npm run build` | TypeScript and the production build |
 | `npm test` | Spin fairness rules, local storage contract, backup and restore, CSV import, API client, backend contract, Presentation Draw logic and what its screens may show, no credentials in the repository, Local Mode cannot reach a backend |
-| `npm run test:e2e` | Both modes in a real browser, reload persistence, backup round trip, offline use, the Presentations console (`e2e/present.mjs`), and the production build served the way `vercel.json` says |
+| `npm run test:e2e` | Both modes in a real browser, reload persistence, backup round trip, offline use, the Presentations console and student display (`e2e/present.mjs`, `e2e/display.mjs`), and the production build served the way `vercel.json` says |
 | `npm run check` | Lint, build and unit tests together |
 
 The browser test needs a Chromium for Playwright. Install it once:
