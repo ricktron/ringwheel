@@ -3,6 +3,7 @@ import { DataRoot } from './data/DataRoot';
 import { useData } from './data/context';
 import { AdminPage } from './pages/AdminPage';
 import { ClassesPage } from './pages/ClassesPage';
+import { PresentPage } from './pages/PresentPage';
 import { SpinPage } from './pages/SpinPage';
 
 /**
@@ -28,6 +29,7 @@ function App() {
           <Route path="/" element={<Navigate to="/spin" replace />} />
           <Route path="/spin" element={<SpinRoute />} />
           <Route path="/classes" element={<ClassesPage />} />
+          <Route path="/present" element={<PresentPage />} />
           <Route path="/admin" element={<AdminRoute />} />
           {/* Any unknown address goes to the spinner instead of a blank page. */}
           <Route path="*" element={<Navigate to="/spin" replace />} />
