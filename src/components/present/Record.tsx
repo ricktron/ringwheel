@@ -1,8 +1,21 @@
 import { useState } from 'react';
-import { ENTRY_STATUS_LABEL, PASS_OVER_LABEL, SKIP_REASON_LABEL, describeClassLogEntry, describeEvent, passedOver, screenNotice } from '../../presentation/describe';
+import { toCsv } from '../../data/local/csv';
+import { ENTRY_STATUS_LABEL, PASS_OVER_LABEL, RECORD_CSV_NOTE, SKIP_REASON_LABEL, describeClassLogEntry, describeEvent, passedOver, screenNotice } from '../../presentation/describe';
 import { verifyOrder } from '../../presentation/draw';
 import type { DrawViewProps } from './props';
-import { allNames, plural } from './view';
+import { allNames, plural, recordRows } from './view';
+
+/** Hand the record to the browser's download flow. Nothing leaves this computer. The file name holds no name or title. */
+function downloadRecord(text: string, day: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `presentation-record-${day}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 interface RecordProps extends DrawViewProps {
   /** Set when this draw's stored record does not check out. Only the check itself is shown then. */
@@ -63,6 +76,21 @@ export function Record({ desk, draw, damage }: RecordProps) {
     </p>
   );
 
+  const exportPanel = (
+    <section className="panel" aria-labelledby="export-heading">
+      <h3 id="export-heading" className="text-xl font-bold">
+        Download the record
+      </h3>
+      <p className="mt-1 text-sm" data-testid="record-csv-note">
+        {RECORD_CSV_NOTE}
+      </p>
+      <p className="mt-1 text-sm text-ink-dim">The file lists every presenter by name, including those who have not been revealed. Keep it private.</p>
+      <button type="button" className="btn mt-2" onClick={() => downloadRecord(toCsv(recordRows(draw, workspace.students)), desk.today)} data-testid="record-csv">
+        Download the record (CSV)
+      </button>
+    </section>
+  );
+
   const verifyPanel = (
     <section className="panel" aria-labelledby="verify-heading">
       <h3 id="verify-heading" className="text-xl font-bold">
@@ -119,6 +147,7 @@ export function Record({ desk, draw, damage }: RecordProps) {
     <div className="space-y-5" data-testid="record-view" data-damaged="false">
       {banner}
       {verifyPanel}
+      {exportPanel}
 
       <section className="panel" aria-labelledby="order-table-heading">
         <h3 id="order-table-heading" className="text-xl font-bold">

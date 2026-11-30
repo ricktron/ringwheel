@@ -402,3 +402,35 @@ export function describeClassLogEntry(entry: ClassLogEntry, names: Pick<Names, '
       return 'Presentations were reopened in this class.';
   }
 }
+
+// ---------------------------------------------------------------------------
+// The student display, Peek and the record export
+// ---------------------------------------------------------------------------
+
+/** Everything the student display can say. It never says anything else, and it names only revealed presenters. */
+export const DISPLAY_TEXT = {
+  presenting: 'Presenting now',
+  onDeck: 'On deck',
+  begin: 'Presentations will begin shortly',
+  between: 'Next presenter coming up',
+  finished: 'All presentations are complete',
+  paused: 'Presentations are paused',
+  notConnected: 'This display is not showing a presentation. Open it from the Run view on the Presentations page.',
+  noStorage: "This display cannot read this browser's storage. Mirror the Run view instead: it shows only names you have revealed.",
+  unreadable: 'The display cannot read the presentation right now. It will try again.',
+  damaged: 'The presentation record could not be read. Nothing is shown.',
+} as const;
+
+/** "Presentation 7 of 24": the next one, counting those done. */
+export function displayProgress(done: number, total: number, presenting: boolean): string {
+  if (total === 0) return '';
+  const current = Math.min(total, done + (presenting ? 1 : 0));
+  return presenting ? `Presentation ${current} of ${total}` : `${done} of ${total} done`;
+}
+
+/** Shown with Peek, on top of the teacher-only warning. */
+export const PEEK_MIRROR_WARNING = 'Do not use Peek while this screen is mirrored to the projector.';
+
+/** What the record export is, and what it is not. */
+export const RECORD_CSV_NOTE =
+  'A classroom record to read or print: who presented, in what order, and what happened. It is not a backup. RingWheel cannot restore anything from it.';

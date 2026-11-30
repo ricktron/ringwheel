@@ -3,6 +3,7 @@ import { DataRoot } from './data/DataRoot';
 import { useData } from './data/context';
 import { AdminPage } from './pages/AdminPage';
 import { ClassesPage } from './pages/ClassesPage';
+import { PresentDisplayPage } from './pages/PresentDisplayPage';
 import { PresentPage } from './pages/PresentPage';
 import { SpinPage } from './pages/SpinPage';
 
@@ -21,20 +22,32 @@ function AdminRoute() {
   return <AdminPage key={`${mode}:${workspace.id}`} />;
 }
 
+/** Every page except the student display: they share the app's data root. */
+function AppPages() {
+  return (
+    <DataRoot>
+      <Routes>
+        <Route path="/" element={<Navigate to="/spin" replace />} />
+        <Route path="/spin" element={<SpinRoute />} />
+        <Route path="/classes" element={<ClassesPage />} />
+        <Route path="/present" element={<PresentPage />} />
+        <Route path="/admin" element={<AdminRoute />} />
+        {/* Any unknown address goes to the spinner instead of a blank page. */}
+        <Route path="*" element={<Navigate to="/spin" replace />} />
+      </Routes>
+    </DataRoot>
+  );
+}
+
 function App() {
   return (
     <Router>
-      <DataRoot>
-        <Routes>
-          <Route path="/" element={<Navigate to="/spin" replace />} />
-          <Route path="/spin" element={<SpinRoute />} />
-          <Route path="/classes" element={<ClassesPage />} />
-          <Route path="/present" element={<PresentPage />} />
-          <Route path="/admin" element={<AdminRoute />} />
-          {/* Any unknown address goes to the spinner instead of a blank page. */}
-          <Route path="*" element={<Navigate to="/spin" replace />} />
-        </Routes>
-      </DataRoot>
+      <Routes>
+        {/* The student display reads browser storage on its own, read-only. It is kept outside DataRoot,
+            which creates a starter class in an empty browser. */}
+        <Route path="/present/display" element={<PresentDisplayPage />} />
+        <Route path="*" element={<AppPages />} />
+      </Routes>
     </Router>
   );
 }
