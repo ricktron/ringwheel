@@ -46,13 +46,39 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ''));
 }
 
+/** A cell that starts with one of these is run as a formula by spreadsheets. */
+const FORMULA_START = /^[=+\-@\t\r]/;
 /**
- * Write one CSV cell. Text that a spreadsheet would run as a formula is
- * prefixed with an apostrophe so opening the export can never execute anything.
+ * Characters that can sit, unseen or easily missed, in front of a formula sign: spaces, line
+ * breaks, control characters, invisible format characters and the byte-order mark.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point here
+const HIDDEN_LEAD = /^[\u0000-\u0020\u007f-\u00a0\u00ad\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]*/;
+/** A formula sign, including its full-width form, once the hidden lead is set aside. */
+const FORMULA_SIGN = /^[=+\-@\uff1d\uff0b\uff0d\uff20]/;
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
+
+/**
+ * Whether a cell needs an apostrophe in front so a spreadsheet shows it as text.
+ * A plain number never does. A cell starting with = + - @, a tab or a carriage return does.
+ * So does one whose first visible character is a formula sign behind a hidden lead, or a
+ * full-width = + - @, unless what follows the lead is a plain number.
+ */
+export function needsFormulaPrefix(text: string): boolean {
+  if (PLAIN_NUMBER.test(text)) return false;
+  if (FORMULA_START.test(text)) return true;
+  const visible = text.replace(HIDDEN_LEAD, '');
+  return FORMULA_SIGN.test(visible) && !PLAIN_NUMBER.test(visible);
+}
+
+/**
+ * Write one CSV cell. A cell that a spreadsheet might run as a formula is prefixed with an
+ * apostrophe so the spreadsheet shows it as text (see needsFormulaPrefix). This is a safeguard
+ * against the cases tested, not a guarantee for every spreadsheet program.
  */
 function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+  if (needsFormulaPrefix(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

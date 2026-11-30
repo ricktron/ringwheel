@@ -211,4 +211,18 @@ describe('the record export', () => {
     expect(csv).toContain("'-2+3");
     expect(csv).toContain('"Ada ""Quoted"", Sample"');
   });
+
+  it('prefixes a formula sign hidden behind a leading control, invisible or full-width character, in titles and names', () => {
+    const ch = (...codes: number[]): string => String.fromCharCode(...codes);
+    const hidden = [ch(0) + '=1+1', ' =1+1', ch(0xfeff) + '+SUM(1,2)', ch(0xa0) + '@SUM(1,2)', ch(0xff1d) + '1+1'];
+    const roster = hidden.map((name, i) => ({ id: `s0${i}`, name, email: '', active: true, createdAt: T0 }));
+    const title = ch(1) + '=1+1';
+    const draw = drawOrder(newDraft('d1', title, T0), { roster, inactive: [], seed: SEED, at: T0 });
+    const csv = toCsv(recordRows(draw, roster));
+    expect(csv.startsWith(RECORD_CSV_HEADER.join(','))).toBe(true);
+    for (const value of [...hidden, title]) {
+      expect(csv, JSON.stringify(value)).toContain(`'${value}`);
+      expect(csv.split(/[\r\n,]/).filter((cell) => cell === value), JSON.stringify(value)).toEqual([]);
+    }
+  });
 });

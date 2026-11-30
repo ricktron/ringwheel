@@ -203,12 +203,21 @@ Guarantees, each covered by a test:
 - A delete, replace or undo is refused, with nothing changed, if the class is no longer what
   the page showed. See "Destructive actions and other tabs" above.
 - A backup is recorded only on the teacher's confirmation, never by the download starting.
-- Exported CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed
-  with an apostrophe, so a spreadsheet shows them as text. Known gap (2026-11-30): a value that
-  hides a formula behind a leading control character is not prefixed; in LibreOffice Calc's
-  default import, a name beginning with an invisible NUL character followed by `=1+1` was run as a
-  formula. Such a value can only arrive through an edited backup or roster file. A correction is
-  proposed for the owner's decision; until then, do not claim every formula is prevented.
+- Exported CSV cells (spin history, roster and the presentation record) that a spreadsheet
+  might run as a formula are prefixed with an apostrophe, so the spreadsheet shows them as text.
+  That covers a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return; a cell whose
+  first visible character is one of those signs behind leading spaces, line breaks, control or
+  invisible characters or a byte-order mark; and the full-width forms of `=` `+` `-` `@`. A plain
+  number such as `-2` is left alone, and every other cell is written exactly as before. The rule is
+  `needsFormulaPrefix` in `src/data/local/csv.ts`.
+- What was checked (2026-11-30, synthetic values, harmless arithmetic only): in LibreOffice Calc
+  24.2, no cell ran as a formula with the default import, with formula evaluation on, or with it
+  off. Before this rule, a name starting with an invisible NUL character and then `=1+1` ran. In
+  Google Sheets (a CSV converted on upload to Drive), no cell among the plain-text test values ran.
+  Before this rule, a cell starting with a space, or with a vertical tab, and then `=1+1` ran. The
+  non-ASCII test values could not be read reliably in that Google Sheets import, so they are not
+  verified there. Microsoft Excel and Apple Numbers were not tested. This is a safeguard, not a
+  guarantee: do not describe any CSV export as formula-proof.
 - A CSV import shows what would be added and what would be skipped, and why, before adding.
 - The same student is recognized by email when both entries have one, otherwise by name.
   Two students with the same name and different emails are two people.
@@ -701,7 +710,7 @@ instead of a blank page.
 - **The record export.** On the Record view, behind its teacher-only gate: "Download the record
   (CSV)". One row per presenter in drawn order, then anyone added later. It is described as a
   classroom record, not a backup: RingWheel cannot restore from it. It is written with the
-  shared CSV writer and its formula prefix (see the known gap under "Privacy"). The file name holds
+  shared CSV writer and its formula prefix (see "Privacy"). The file name holds
   the date only, no title or name.
 
 ### How it is tested

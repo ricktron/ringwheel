@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCsv, parseRosterCsv, planRosterImport, rosterToCsv, sameStudent, spinsToCsv, toCsv } from '../../src/data/local/csv';
+import { needsFormulaPrefix, parseCsv, parseRosterCsv, planRosterImport, rosterToCsv, sameStudent, spinsToCsv, toCsv } from '../../src/data/local/csv';
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -262,5 +262,92 @@ describe('exports', () => {
     const plan = planRosterImport([], parseRosterCsv(rosterToCsv(workspace.students)).candidates);
     expect(plan.toAdd.map((c) => c.name)).toEqual(workspace.students.map((s) => s.name));
     expect(plan.skipped).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Formula signs behind a hidden lead (synthetic values; every formula is harmless arithmetic)
+// ---------------------------------------------------------------------------
+
+const ch = (...codes: number[]): string => String.fromCharCode(...codes);
+const cellOf = (value: string): string => toCsv([[value]]).replace(/\r\n$/, '');
+/** The cell writer as it was before the hidden-lead check, kept to prove ordinary output did not move. */
+function previousCell(value: string): string {
+  let text = value;
+  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+/** Space, LF, NUL, SOH, VT, US, DEL, NEL, no-break space, soft hyphen, ogham space, en quad, zero-width space, RTL mark, line separator, RTL override, word joiner, ideographic space, byte-order mark. */
+const HIDDEN = [0x20, 0x0a, 0x00, 0x01, 0x0b, 0x1f, 0x7f, 0x85, 0xa0, 0xad, 0x1680, 0x2000, 0x200b, 0x200f, 0x2028, 0x202e, 0x2060, 0x3000, 0xfeff];
+const FORMULAS = ['=1+1', '+SUM(1,2)', '-1+1', '@SUM(1,2)'];
+
+describe('CSV formula prefix behind a hidden lead', () => {
+  it('prefixes a formula sign hidden behind a leading space, control, invisible or byte-order-mark character', () => {
+    for (const code of HIDDEN) {
+      for (const formula of FORMULAS) {
+        const value = ch(code) + formula;
+        expect(needsFormulaPrefix(value), JSON.stringify(value)).toBe(true);
+        expect(parseCsv(toCsv([[value, 'x']]))[0][0], JSON.stringify(value)).toBe(`'${value}`);
+      }
+    }
+    const stacked = ' ' + ch(0) + ch(0xa0) + ch(0xfeff) + '=1+1';
+    expect(cellOf(stacked)).toBe(`'${stacked}`);
+  });
+
+  it('prefixes the full-width forms of = + - @', () => {
+    for (const sign of [0xff1d, 0xff0b, 0xff0d, 0xff20]) {
+      const value = ch(sign) + '1+1';
+      expect(needsFormulaPrefix(value), JSON.stringify(value)).toBe(true);
+      expect(parseCsv(toCsv([[value, 'x']]))[0][0]).toBe(`'${value}`);
+    }
+  });
+
+  it('leaves a plain number alone, even behind a hidden lead', () => {
+    for (const value of ['-2', '+3', '3.5', '-0.25', ' -2', ch(0) + '-2', ch(0xa0) + '+3']) {
+      expect(needsFormulaPrefix(value), JSON.stringify(value)).toBe(false);
+      expect(cellOf(value)).toBe(previousCell(value));
+    }
+  });
+
+  it('writes ordinary values byte for byte as before', () => {
+    const ordinary = [
+      'Ada Sample', "O'Brien Madeup", 'Ana-Maria Fictional', 'a=b', 'x+y', 'me@example.com', ' leading space', 'trailing space ',
+      'Sample, Ada', 'He said "hi"', 'two\nlines', '-2', '+3', '3.5', '42', '2026-12-01', '15:00', '2026-12-01T15:00:00.000Z',
+      's01', '0123456789abcdef', '{"flags":[]}', '[1,2]', 'yes', 'no', '', '   ', 'Zo' + ch(0xeb), ch(0x540d, 0x524d), ch(0x2212) + '5',
+      // The cases the previous rule already prefixed keep exactly the same output.
+      '=1+1', '+SUM(1,2)', '@cmd', '-SUM(A1)', ch(9) + '=1+1', ch(13) + '=1+1', '=HYPERLINK("https://evil.test")',
+    ];
+    for (const value of ordinary) expect(cellOf(value), JSON.stringify(value)).toBe(previousCell(value));
+  });
+
+  it('only ever adds an apostrophe at the start, and never drops one the previous rule added (20,000 generated values)', () => {
+    const pieces = ['=', '+', '-', '@', ' ', '1', '2', '.', ',', '"', "'", 'a', 'Z', ch(9), ch(13), ch(10), ch(0), ch(1), ch(0x7f), ch(0xa0), ch(0x200b), ch(0x3000), ch(0xfeff), ch(0xff1d), ch(0xff0b), ch(0xe9)];
+    let seed = 20261201;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+    let changed = 0;
+    for (let i = 0; i < 20000; i++) {
+      let value = '';
+      for (let n = next() % 7; n > 0; n--) value += pieces[next() % pieces.length];
+      const before = previousCell(value);
+      const now = cellOf(value);
+      if (now === before) continue;
+      changed++;
+      const quoted = before.startsWith('"');
+      expect(now, JSON.stringify(value)).toBe(quoted ? `"'${before.slice(1)}` : `'${before}`);
+      expect(needsFormulaPrefix(value)).toBe(true);
+      expect(/^[=+\-@\t\r]/.test(value), JSON.stringify(value)).toBe(false);
+    }
+    expect(changed).toBeGreaterThan(100);
+  });
+
+  it('applies to the roster and spin history exports', () => {
+    const hidden = ch(0) + '=1+1';
+    const { workspace, spins } = sampleBundle('Period 3', ['Ada Sample', 'Ben Placeholder'], 2);
+    const students = [{ ...workspace.students[0], name: hidden }, { ...workspace.students[1], name: ch(0xff1d) + '1+1' }];
+    const roster = parseCsv(rosterToCsv(students));
+    expect(roster.slice(1).map((row) => row[0])).toEqual([`'${hidden}`, `'${ch(0xff1d)}1+1`]);
+    const history = parseCsv(spinsToCsv([{ ...spins[0], student_name: hidden }]));
+    expect(history[1][3]).toBe(`'${hidden}`);
+    expect(history[1][0]).toBe(spins[0].timestamp_iso);
   });
 });
