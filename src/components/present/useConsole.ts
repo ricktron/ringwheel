@@ -10,6 +10,8 @@
  *   page says it could not read, and locks until it has.
  * - Nothing can be pressed against a class this page has not read from
  *   storage. That covers the first read as the page opens and any later one.
+ *   `press` enforces it itself, whatever the screens have switched off: a
+ *   dialog that was already open when a read failed cannot get a write through.
  * - A press carries the token of the class as this page was showing it. If
  *   the class changed elsewhere the press is refused; the page then re-reads
  *   and shows the current state. It never repeats the press.
@@ -80,6 +82,11 @@ export interface PresentationConsole {
 
 const sameToken = (a: PresentationToken, b: PresentationToken): boolean => a.epoch === b.epoch && a.rev === b.rev;
 
+/** What a press is told when the class on screen has not been read from storage. Nothing was sent to storage. */
+export const UNREAD_REFUSAL =
+  'NOT SAVED. Nothing was changed. This class could not be read from browser storage, so nothing can be changed until it has been read again.';
+export const NEVER_READ_REFUSAL = 'NOT SAVED. Nothing was changed. This class has not been read from browser storage yet.';
+
 /** Added to "Saved." when the write was accepted but the class could not be read back afterwards. */
 export const SAVED_BUT_UNREAD = 'The page could not read this class back from browser storage afterwards, so what is shown below may be out of date.';
 
@@ -112,6 +119,11 @@ export function useConsole(initial: Workspace, flash: string | null): Presentati
   const writing = useRef(false);
   /** The class as last read or written by this page, for noticing a change made elsewhere. */
   const shown = useRef(initial);
+  /**
+   * Whether the class on screen is known to be what storage holds. Kept beside the state of the
+   * same name so `press` can check it at the moment of the press, not as of the last render.
+   */
+  const verified = useRef<'never' | 'unread' | 'read'>('never');
 
   /**
    * Read the class from storage and show it. Never throws. If storage cannot
@@ -123,9 +135,12 @@ export function useConsole(initial: Workspace, flash: string | null): Presentati
       try {
         found = await store.getWorkspace(classId);
       } catch (err) {
+        // A class that was never read stays "never read": there is still nothing verified to show.
+        if (verified.current === 'read') verified.current = 'unread';
         setUnread(err instanceof Error && err.message ? err.message : 'no reason was given');
         return 'failed';
       }
+      verified.current = 'read';
       setUnread(null);
       setEverRead(true);
       setReads((n) => n + 1);
@@ -176,6 +191,11 @@ export function useConsole(initial: Workspace, flash: string | null): Presentati
   const press = useCallback(
     async (work: (ctx: PressContext) => Promise<Workspace | void>, saved: string | (() => string) = 'Saved.'): Promise<boolean> => {
       if (inFlight.current) return false;
+      // The last line of defence for the unread rule. Nothing is sent to storage, and the page says why.
+      if (verified.current !== 'read') {
+        setStatus({ kind: 'failed', text: verified.current === 'never' ? NEVER_READ_REFUSAL : UNREAD_REFUSAL, failure: 'storage' });
+        return false;
+      }
       inFlight.current = true;
       writing.current = true;
       setBusy(true);
@@ -200,6 +220,7 @@ export function useConsole(initial: Workspace, flash: string | null): Presentati
         let outcome: ReadOutcome = 'shown';
         if (result) {
           shown.current = result;
+          verified.current = 'read';
           setWorkspace(result);
           setUnread(null);
           setEverRead(true);

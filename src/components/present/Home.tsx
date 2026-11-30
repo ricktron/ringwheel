@@ -153,7 +153,7 @@ export function Home({ desk, locked, go, damaged }: HomeProps) {
           title="Discard this draft?"
           confirmLabel="Discard the draft"
           danger
-          busy={busy}
+          busy={busy} confirmDisabled={locked}
           onConfirm={async () => {
             const { id } = discarding;
             await press(({ store, classId, token }) => discardDraft(store, classId, token, id), 'Saved. The draft was discarded.');

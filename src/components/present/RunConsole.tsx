@@ -220,7 +220,7 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
       )}
 
       {asking?.kind === 'defer' && (
-        <ConfirmDialog title={`Defer ${asking.name}?`} confirmLabel="Defer" busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="defer-dialog">
+        <ConfirmDialog title={`Defer ${asking.name}?`} confirmLabel="Defer" busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="defer-dialog">
           <fieldset className="space-y-2">
             <legend className="eyebrow">When should they present?</legend>
             {deferChoices.map((choice) => (
@@ -237,7 +237,7 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
         </ConfirmDialog>
       )}
       {asking?.kind === 'skip' && (
-        <ConfirmDialog title={`Skip ${asking.name}?`} confirmLabel="Skip" busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="skip-dialog">
+        <ConfirmDialog title={`Skip ${asking.name}?`} confirmLabel="Skip" busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="skip-dialog">
           <p>They will not present in this draw. This can be reversed: open the list of students and press Restore.</p>
           <label className="flex flex-col gap-1">
             <span className="eyebrow">Reason</span>

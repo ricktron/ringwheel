@@ -102,7 +102,7 @@ export function People({ desk, draw, locked, go }: DrawViewProps) {
         <ConfirmDialog
           title={`Leave ${asking.name} out of this draw?`}
           confirmLabel="Leave out"
-          busy={busy}
+          busy={busy} confirmDisabled={locked}
           onConfirm={async () => {
             await act({ type: 'exclude', studentId: asking.studentId, reason, backOn: isDateKey(backOn) ? backOn : null });
             setAsking(null);

@@ -89,7 +89,7 @@ export function Students({ desk, locked }: ViewProps) {
         <ConfirmDialog
           title={`${asking.name} is not presenting in this class?`}
           confirmLabel="Mark as not presenting"
-          busy={busy}
+          busy={busy} confirmDisabled={locked}
           onConfirm={async () => {
             const { id } = asking;
             await press(({ store, classId, token, now }) => setStudentPresenting(store, classId, token, id, false, reason, now));

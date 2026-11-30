@@ -35,9 +35,10 @@ type Asking = 'continue' | 'create_again' | 'create_from_current' | 'reopen_here
  */
 export function Continuation({ desk, damaged, onContinued, onOpenClass }: ContinuationProps) {
   const { store, workspaces } = useData();
-  const { workspace, press, loading, missing, reads } = desk;
+  const { workspace, press, busy, loading, missing, reads } = desk;
   // While the class is unread, the page does not know what storage holds, so nothing here may be pressed.
-  const busy = desk.busy || desk.unread !== null;
+  // A dialog that is already open keeps its Cancel button, and loses its Confirm.
+  const blocked = desk.unread !== null || damaged;
   const [asking, setAsking] = useState<Asking>(null);
   /** What storage said, and which continuation it said it about. An answer about an earlier one is never shown. */
   const [answer, setAnswer] = useState<{ about: string; status: ContinuationStatus } | null>(null);
@@ -143,7 +144,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
       );
     }
     return (
-      <button key={choice} type="button" className="btn" disabled={busy || damaged} onClick={() => setAsking(choice)} data-testid={`choice-${choice}`}>
+      <button key={choice} type="button" className="btn" disabled={busy || blocked} onClick={() => setAsking(choice)} data-testid={`choice-${choice}`}>
         {label}…
       </button>
     );
@@ -155,7 +156,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
         <div className={`rounded-xl p-3 ${lineTone} ${line.tone === 'info' ? 'text-sm text-ink-dim' : ''}`} data-testid="capacity-line" data-level={usage.level} data-tone={line.tone} role={line.tone === 'info' ? undefined : 'status'}>
           <p className={line.tone === 'info' ? '' : 'font-semibold'}>{line.text}</p>
           {line.offerContinue && (
-            <button type="button" className="btn mt-2" disabled={busy || damaged} onClick={() => setAsking('continue')} data-testid="continue-in-new-class">
+            <button type="button" className="btn mt-2" disabled={busy || blocked} onClick={() => setAsking('continue')} data-testid="continue-in-new-class">
               Continue in a new class…
             </button>
           )}
@@ -196,7 +197,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
       )}
 
       {asking === 'continue' && (
-        <ConfirmDialog title="Continue in a new class?" confirmLabel="Continue in a new class" busy={busy} onConfirm={run} onCancel={() => setAsking(null)} testId="continue-dialog">
+        <ConfirmDialog title="Continue in a new class?" confirmLabel="Continue in a new class" busy={busy} confirmDisabled={blocked} onConfirm={run} onCancel={() => setAsking(null)} testId="continue-dialog">
           <ul className="list-disc space-y-1 pl-6" data-testid="continue-steps">
             {continueSteps(workspace.name).map((step) => (
               <li key={step}>{step}</li>
@@ -206,7 +207,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
         </ConfirmDialog>
       )}
       {asking === 'create_again' && (
-        <ConfirmDialog title="Create the class again?" confirmLabel="Create it again" busy={busy} onConfirm={run} onCancel={() => setAsking(null)} testId="create-again-dialog">
+        <ConfirmDialog title="Create the class again?" confirmLabel="Create it again" busy={busy} confirmDisabled={blocked} onConfirm={run} onCancel={() => setAsking(null)} testId="create-again-dialog">
           <p>
             The class these presentations continued in is rebuilt exactly as it was first created on {when}: the same students, settings, ring weights and presentation state. Nothing in this class changes.
           </p>
@@ -214,7 +215,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
         </ConfirmDialog>
       )}
       {asking === 'create_from_current' && (
-        <ConfirmDialog title="Create it from this class as it is now?" confirmLabel="Create it from this class as it is now" busy={busy} onConfirm={run} onCancel={() => setAsking(null)} testId="create-from-current-dialog">
+        <ConfirmDialog title="Create it from this class as it is now?" confirmLabel="Create it from this class as it is now" busy={busy} confirmDisabled={blocked} onConfirm={run} onCancel={() => setAsking(null)} testId="create-from-current-dialog">
           <p>
             The new class will get this class's roster, settings and ring weights as they are today, not as they were on {when}. Its presentation state is the state recorded on {when}.
           </p>
@@ -222,7 +223,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
         </ConfirmDialog>
       )}
       {asking === 'reopen_here' && (
-        <ConfirmDialog title="Reopen presentations here?" confirmLabel="Reopen presentations here" busy={busy} onConfirm={run} onCancel={() => setAsking(null)} testId="reopen-dialog">
+        <ConfirmDialog title="Reopen presentations here?" confirmLabel="Reopen presentations here" busy={busy} confirmDisabled={blocked} onConfirm={run} onCancel={() => setAsking(null)} testId="reopen-dialog">
           <p>Work will continue here instead of in a new class. The record of the continuation is kept.</p>
           <p className="text-sm text-ink-dim">This is refused, with nothing changed, if the other class exists after all, or if this class is too full to be reopened.</p>
         </ConfirmDialog>

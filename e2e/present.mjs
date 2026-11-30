@@ -1652,7 +1652,8 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
         return window.__real.add.apply(this, args);
       };
     }
-    window.__reads = null;
+    // 'reads_fail': reading the class fails from now on, while writes still work.
+    window.__reads = mode === 'reads_fail' ? 'throw' : null;
     window.__writes = mode === 'write_fails' ? 'throw' : null;
     window.__afterWrite = mode === 'read_fails_after' ? 'throw' : mode === 'class_gone_after' ? 'gone' : null;
   };
@@ -1801,6 +1802,73 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await t3.locator('[data-testid="new-draw-title"]:enabled').waitFor();
     assert.equal(await t.evaluate(SNAPSHOT), unreadStored);
     await t3.close();
+  });
+
+  // =========================================================================
+  await step('F3: a confirmation dialog that was already open cannot write once the class is unread: Confirm is off, Cancel still works, and storage does not change, in four different dialogs', async () => {
+    await context.clock.setFixedTime(new Date(DAY8));
+    const unreadAlert = t.getByTestId('class-unread');
+    /** With a dialog open: make reads fail (writes still work), bring the page back to the tab, and try every way to confirm. */
+    const tryToConfirm = async (dialogId, what) => {
+      const dialog = t.getByTestId(dialogId);
+      await dialog.waitFor();
+      const before = await t.evaluate(SNAPSHOT);
+      await t.evaluate(ARM, 'reads_fail');
+      await t.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await unreadAlert.waitFor();
+      // The question is still on screen. It was about a class the page can no longer vouch for.
+      assert.equal(await dialog.count(), 1, `${what}: the dialog should stay open so it can be cancelled`);
+      const yes = t.getByTestId('confirm-yes');
+      // 1. An ordinary click.
+      await yes.click({ force: true });
+      await t.waitForTimeout(700);
+      assert.equal(await t.evaluate(SNAPSHOT), before, `${what}: a presentation write happened while the class was unread`);
+      assert.ok(await yes.isDisabled(), `${what}: Confirm can be pressed while the class is unread`);
+      assert.ok(await dialog.getByRole('button', { name: 'Cancel' }).isEnabled(), `${what}: Cancel must stay available`);
+      // 2. A click delivered straight to the button, as a script or an assistive tool might.
+      await yes.dispatchEvent('click');
+      await t.waitForTimeout(700);
+      assert.equal(await t.evaluate(SNAPSHOT), before, `${what}: a dispatched click wrote while the class was unread`);
+      // The page did not claim anything was saved.
+      assert.notEqual(await status().getAttribute('data-kind'), 'saved');
+      // 3. Cancel closes the question.
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      // Once storage answers, the page unlocks, and nothing happened in between.
+      await t.evaluate(ARM, 'nothing');
+      await t.getByTestId('read-again').click();
+      await unreadAlert.waitFor({ state: 'detached' });
+      assert.equal(await t.evaluate(SNAPSHOT), before);
+    };
+
+    // Flow 1: Skip, from the list on the Run view.
+    await openPresent();
+    await chooseClass('Period 5 Biology');
+    await t.getByTestId('draw-list').locator('li').filter({ hasText: 'Lab reports' }).getByTestId('open-draw').click();
+    await t.getByTestId('run-view').waitFor();
+    await t.getByTestId('toggle-list').click();
+    await t.getByTestId('student-list').locator('li[data-status="waiting"]').first().getByRole('button', { name: /^Skip / }).click();
+    await tryToConfirm('skip-dialog', 'Skip');
+    await shot(t, 'p38-unread-after-dialog');
+
+    // Flow 2: Defer, same view.
+    await t.getByTestId('student-list').locator('li[data-status="waiting"]').first().getByRole('button', { name: /^Defer / }).click();
+    await tryToConfirm('defer-dialog', 'Defer');
+
+    // Flow 3: a class-level change, "Not presenting", on another screen.
+    await openPresent('?view=students');
+    await t.getByTestId('class-eligibility').locator('li[data-presenting="true"]').first().getByRole('button', { name: /is not presenting in this class$/ }).click();
+    await tryToConfirm('inactive-dialog', 'Not presenting');
+
+    // Flow 4: "Leave out", on the Who is in screen.
+    await openPresent(`?draw=${labId}&view=people`);
+    await t.getByTestId('people-list').getByRole('button', { name: /^Leave .* out of this draw$/ }).first().click();
+    await tryToConfirm('exclude-dialog', 'Leave out');
+
+    // And the same dialogs still work when the class is readable.
+    await t.getByTestId('people-list').getByRole('button', { name: /^Leave .* out of this draw$/ }).first().click();
+    await confirm();
+    await saved(t.getByTestId('people-list').getByRole('button', { name: /^Put .* back in this draw$/ }).first());
   });
 
   // =========================================================================

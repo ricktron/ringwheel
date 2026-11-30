@@ -123,7 +123,7 @@ export function Setup({ desk, draw, locked, go }: DrawViewProps) {
           )}
         </section>
         {asking?.kind === 'redraw' && (
-          <ConfirmDialog title="Redraw the order?" confirmLabel="Redraw the order" busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="redraw-dialog">
+          <ConfirmDialog title="Redraw the order?" confirmLabel="Redraw the order" busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="redraw-dialog">
             <p>A new random order replaces the current one. This cannot be undone.</p>
             <p>The current order is not deleted. It stays in the record, marked as replaced.</p>
             <p>
@@ -241,7 +241,7 @@ export function Setup({ desk, draw, locked, go }: DrawViewProps) {
       </section>
 
       {asking?.kind === 'draw' && (
-        <ConfirmDialog title="Draw the order?" confirmLabel="Draw the order" busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="draw-dialog">
+        <ConfirmDialog title="Draw the order?" confirmLabel="Draw the order" busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="draw-dialog">
           <p data-testid="draw-dialog-count">
             {plural(inputs.length, 'student')} will be put into a random order.
             {leftOut.length > 0 ? ` ${plural(leftOut.length, 'student is', 'students are')} left out and will not be in it.` : ''}
@@ -254,12 +254,12 @@ export function Setup({ desk, draw, locked, go }: DrawViewProps) {
         </ConfirmDialog>
       )}
       {asking?.kind === 'discard' && (
-        <ConfirmDialog title="Discard this draft?" confirmLabel="Discard the draft" danger busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="discard-dialog">
+        <ConfirmDialog title="Discard this draft?" confirmLabel="Discard the draft" danger busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="discard-dialog">
           <p>The draft "{draw.title}" has no drawn order. Its title, timing, dates and exclusions will be removed. This cannot be undone.</p>
         </ConfirmDialog>
       )}
       {asking?.kind === 'exclude' && (
-        <ConfirmDialog title={`Leave ${asking.name} out of this draw?`} confirmLabel="Leave out" busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} testId="exclude-dialog">
+        <ConfirmDialog title={`Leave ${asking.name} out of this draw?`} confirmLabel="Leave out" busy={busy} confirmDisabled={locked} onConfirm={confirm} onCancel={() => setAsking(null)} testId="exclude-dialog">
           <label className="flex flex-col gap-1">
             <span className="eyebrow">Reason</span>
             <select className="field" value={reason} onChange={(e) => setReason(e.target.value as ExclusionReason)}>
