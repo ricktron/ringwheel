@@ -1740,7 +1740,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await t.locator('[data-testid="continuation-panel"][data-state="continued"]').waitFor({ timeout: 15000 });
   });
 
-  await step('F2: when the class cannot be read as the page opens, nothing of it is shown and nothing can be pressed until it has been read', async () => {
+  await step('F2: when the class cannot be read as the page opens, nothing of it is shown and nothing can be pressed until it has been read; when a later re-read fails, what is shown stays but is locked', async () => {
     const t3 = await context.newPage();
     t3.on('pageerror', (err) => errors.push(err.message));
     // In this tab, reading one class from the database fails for as long as the flag is set. Listing the classes still works.
@@ -1780,6 +1780,26 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     assert.equal(await alert.count(), 0);
     await saved(t3.getByTestId('reveal'), t3);
     await saved(t3.getByTestId('done'), t3);
+
+    // Later, with the class on screen, storage stops answering (the teacher comes back to the tab and the re-read fails).
+    // What was read before stays visible, but nothing can be pressed against it until a read succeeds.
+    await t3.locator('[data-testid="reveal"]:enabled').waitFor();
+    assert.ok(await t3.getByTestId('undo').isEnabled());
+    await t.evaluate(() => localStorage.setItem('e2e.failRead', '1'));
+    await t3.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await alert.waitFor();
+    assert.equal(await t3.getByTestId('run-view').count(), 1);
+    await settled(t3);
+    for (const id of ['reveal', 'undo']) assert.ok(await t3.getByTestId(id).isDisabled(), `${id} can be pressed although the class could not be re-read`);
+    await t3.getByTestId('tab-home').click();
+    assert.ok(await t3.getByTestId('new-draw-title').isDisabled(), 'a new draw can be started although the class could not be re-read');
+    const unreadStored = await t.evaluate(SNAPSHOT);
+    await shot(t3, 'p37-re-read-failed-locked');
+    await t.evaluate(() => localStorage.removeItem('e2e.failRead'));
+    await t3.getByTestId('read-again').click();
+    await alert.waitFor({ state: 'detached' });
+    await t3.locator('[data-testid="new-draw-title"]:enabled').waitFor();
+    assert.equal(await t.evaluate(SNAPSHOT), unreadStored);
     await t3.close();
   });
 
