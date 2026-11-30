@@ -135,7 +135,7 @@ Items 13 to 16 were added in v1.2. They carry the same weight as items 1 to 12.
     - The drawn order is kept off the projector. It is not secret from anyone who can use the teacher's browser, or who holds a backup file. Ringwheel says so wherever an order is created or backed up.
 
 15. **A presentation order, once drawn, is fixed and kept**
-    - It is drawn once from a stored seed. It can be redrawn only before the first presenter is revealed, at most five times, and every earlier order is kept.
+    - It is drawn once from a stored seed. It can be redrawn only while the draw is Ready: no presenter has been revealed (showing someone on deck counts as revealing them), completed or skipped. An order carried over to a new class cannot be redrawn. At most five redraws are allowed, and every earlier order is kept.
     - History only grows. Nothing deletes a drawn order or a recorded action to make room. A class that fills up continues in a new class.
 
 16. **A backup that cannot be restored is never handed over as a backup**
@@ -201,6 +201,8 @@ Owner decisions recorded for the screens (2026-11-28): B1 to B8, in `docs/LOCAL_
 What changed in this guide:
 
 - Added: Section 2 items 13 to 16, and Sections 4.5, 5.7, 6.5, 7.6, and notes in 5.6 and 9.1.
+- Added: one non-goal in Section 1.3, and one entry under "Supporting references" (`docs/LOCAL_MODE.md`).
+- Updated: the date, version and baseline lines at the top.
 
 What did not change:
 
@@ -493,7 +495,7 @@ Exact shapes live in `docs/LOCAL_MODE.md` and `src/presentation/types.ts`. Conce
 
 - **Draws.** One per assignment: a title, timing (minutes per presentation, between, available, break), meeting dates, and who is left out of this draw and why.
 - **The order.** Drawn once from a stored seed, over the students eligible at that moment, sorted by their permanent identifiers so a name correction can never change it. Replaced orders are kept.
-- **The record.** Every action (reveal, done, defer, absent, skip, restore, schedule change, undo, archive) as an event that records its outcome. The current state is always rebuilt from the order, a snapshot and the events; a stored state that does not match is refused.
+- **The record.** Every action, kept as an event that records its outcome. For example: reveal, show on deck, done, defer, absent, present again, skip, restore, add a student who joined late, leave someone out of the draw or put them back in, a schedule change, undo, archive, and restore an archived draw. The list is illustrative, not complete. The current state is always rebuilt from the order, a snapshot and the events; a stored state that does not match is refused.
 - **Who presents.** Three levels, none of which touches the roster: not presenting in this class (with a reason), left out of this draw (optionally until a date), and absent today. The wheel's "In queue" flag is not one of them and has no effect on a draw.
 - **Capacity.** Each class's presentation data may use 2 MiB of a backup file. A notice appears at 75%; new draws and redraws stop at 90%; when full, the class continues in a new class with the same students, settings and ring weights, keeping every unfinished presenter's place and state. The old class keeps the full record and is read-only for presentations; the wheel keeps working there.
 - **Versions.** A class with no presentation data is stored exactly as before (schema 1). A class or backup with presentation data is schema 2 / format 2. The previous site can still open, use and back up such a class without changing its presentations.
@@ -562,7 +564,7 @@ A teacher who wants the Google Sheet instead turns on Connected Mode on the Admi
 ### 6.5 Teacher: presentations flow (added in v1.2)
 
 1. **Prepare.** Presentations, pick the class, "New presentation draw", give it a title. Check who is presenting. Enter the timing and the meeting dates. The page shows how many fit per meeting.
-2. **Draw the order.** A confirmation says how many students are in it, that the order is fixed once drawn, and that it can be redrawn only until the first reveal.
+2. **Draw the order.** A confirmation says how many students are in it and that the order is fixed once drawn. It can be redrawn only while the draw is Ready (no presenter revealed, shown on deck, completed or skipped), at most five times, and never for an order carried over to a new class. Earlier orders stay in the record.
 3. **In class.** On the projector, show the student display (Run view: "Open the student display"). If that is not possible, the Run view may be mirrored instead, but never hold Peek while it is mirrored. Never show the Record.
 4. **Run it.** "Reveal next presenter", then "Done". "Show next on deck" when you want the class to know who is next. Mark absences, defer, skip and restore as needed. Every press says "Saved." only once it is stored. Undo reverses the last action and keeps it in the record.
 5. **Keyboard.** Shortcuts are off every time the Run view opens. Turn them on with the switch if wanted: N reveal, D done, O on deck, U undo. They do nothing while typing or while a question is open.
@@ -680,7 +682,7 @@ Presentation Draw is separate from the Ecology wheel. Nothing in this section ch
 4. There is no hidden override. To reveal someone who is passed over, the teacher lifts the reason first, and that is recorded.
 5. Deferrals move a presenter after the next available presenter, to the next meeting (keeping their place), or to the end, and are recorded.
 6. A student who joins after the draw is offered "Add to the end" or "Leave out". Nobody else's place changes.
-7. A redraw is possible only before the first reveal, at most five times, and every earlier order is kept and can be checked.
+7. A redraw is possible only while the draw is Ready: no presenter has been revealed (including shown on deck), completed or skipped. An order carried over to a new class cannot be redrawn. At most five redraws are allowed, and every earlier order is kept and can be checked.
 
 ---
 
