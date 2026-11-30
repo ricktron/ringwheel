@@ -24,7 +24,7 @@ const DAY8 = '2026-12-08T15:00:00.000Z';
 // another tab of the app would.
 // ---------------------------------------------------------------------------
 
-const READ_CLASS = async (id) => {
+export const READ_CLASS = async (id) => {
   const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
   const store = await IndexedDbStore.open(indexedDB);
   const found = await store.getWorkspace(id);
@@ -33,7 +33,7 @@ const READ_CLASS = async (id) => {
 };
 
 /** Everything in browser storage, as text, for "nothing changed" checks. */
-const SNAPSHOT = async () => {
+export const SNAPSHOT = async () => {
   const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
   const store = await IndexedDbStore.open(indexedDB);
   const classes = await store.listWorkspaces();
@@ -44,7 +44,7 @@ const SNAPSHOT = async () => {
   return JSON.stringify({ bundles, recovery });
 };
 
-const ALL_CLASSES = async () => {
+export const ALL_CLASSES = async () => {
   const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
   const store = await IndexedDbStore.open(indexedDB);
   const classes = await store.listWorkspaces();
@@ -53,7 +53,7 @@ const ALL_CLASSES = async () => {
 };
 
 /** Put a ready-made class into storage, the way a restore does. */
-const PLANT_CLASS = async ({ id, name, students }) => {
+export const PLANT_CLASS = async ({ id, name, students }) => {
   const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
   const { createWorkspace } = await import('/src/data/local/schema.ts');
   const store = await IndexedDbStore.open(indexedDB);
@@ -65,7 +65,7 @@ const PLANT_CLASS = async ({ id, name, students }) => {
 };
 
 /** A class whose presentation history really is this full, measured in the bytes a backup file holds. */
-const PLANT_FULL = async ({ id, name, fill }) => {
+export const PLANT_FULL = async ({ id, name, fill }) => {
   const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
   const { createWorkspace } = await import('/src/data/local/schema.ts');
   const { PRESENTATION_LIMITS } = await import('/src/presentation/types.ts');
@@ -89,7 +89,7 @@ const PLANT_FULL = async ({ id, name, fill }) => {
 };
 
 /** Write a class record straight into IndexedDB, with none of the app's checks. This is how damage is simulated. */
-const RAW_PUT = async (workspace) => {
+export const RAW_PUT = async (workspace) => {
   await new Promise((resolve, reject) => {
     const open = indexedDB.open('ringwheel');
     open.onerror = () => reject(open.error);

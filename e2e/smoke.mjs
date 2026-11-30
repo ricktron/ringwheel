@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { startMockServer } from './mock-server.mjs';
+import { runDisplayChecks } from './display.mjs';
 import { runPresentChecks } from './present.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -1805,6 +1806,12 @@ await safety.close();
 // its own, with a fixed clock. See e2e/present.mjs.
 // ===========================================================================
 await runPresentChecks({ browser, app, step, shot, unnamedControls, downloadFrom, asFile, spinOnce, waitForLogStatus });
+
+// ===========================================================================
+// The student display, Peek, shortcuts and the record export (PR 10b-3).
+// Profiles of their own. See e2e/display.mjs.
+// ===========================================================================
+await runDisplayChecks({ browser, app, step, shot, unnamedControls, downloadFrom });
 await app.server.close();
 
 // ===========================================================================
@@ -1896,6 +1903,7 @@ await step('every route opens directly and survives a refresh on the hosted buil
     ['/classes', '[data-testid="class-list"]'],
     ['/admin', '[data-testid="save-settings"]'],
     ['/present', '[data-testid="present-page"][data-loading="false"]'],
+    ['/present/display?class=x&draw=y', '[data-testid="display-message"]'],
   ]) {
     const response = await hp.goto(`${hosted.url}${path}`);
     assert.equal(response.status(), 200, `${path} did not load directly`);
@@ -1905,7 +1913,7 @@ await step('every route opens directly and survives a refresh on the hosted buil
     const reloaded = await hp.reload();
     assert.equal(reloaded.status(), 200, `${path} did not survive a refresh`);
     await hp.locator(marker).waitFor({ timeout: 10000 });
-    assert.ok(hp.url().endsWith(path));
+    assert.ok(hp.url().endsWith(path), `${hp.url()} does not end with ${path}`);
   }
   await hp.goto(`${hosted.url}/some/unknown/page`);
   await hp.getByTestId('ring-wheel').waitFor();
@@ -1928,7 +1936,7 @@ await step('the hosted build runs Local Mode under its security policy with no v
   assert.deepEqual(hostedErrors, []);
 });
 
-await step('A26: the hosted build runs the teacher console under its security policy: a draw is set up, drawn and run with no violation and no request off the site', async () => {
+await step('A26: the hosted build runs the teacher console and the student display under its security policy: a draw is set up, drawn and run, the display follows it, with no violation and no request off the site', async () => {
   const seen = [];
   const listen = (req) => seen.push(req.url());
   hostedContext.on('request', listen);
@@ -1963,12 +1971,31 @@ await step('A26: the hosted build runs the teacher console under its security po
   await hp.getByTestId('show-record').click();
   await hp.getByTestId('verify-order').click();
   assert.equal((await hp.getByTestId('verify-current').innerText()).trim(), 'The stored order matches its seed.');
-  hostedContext.off('request', listen);
   assert.deepEqual(await hp.evaluate(() => window.__cspViolations), []);
   assert.deepEqual(hostedErrors, []);
   assert.deepEqual(seen.filter((url) => !url.startsWith(hosted.url) && !/^(data|blob):/.test(url)), [], 'the console made a request off the site');
   // No address the console showed carries a name or a title.
   assert.match(hp.url(), /\/present\?draw=[0-9a-f-]{36}&view=record$/);
+
+  // The student display on the hosted build: it reads the same browser storage, under the same policy.
+  await hp.getByTestId('tab-run').click();
+  await hp.getByTestId('run-view').waitFor();
+  const href = await hp.getByTestId('open-display').getAttribute('href');
+  assert.match(href, /^\/present\/display\?class=[A-Za-z0-9-]+&draw=[0-9a-f-]{36}$/);
+  const display = await hostedContext.newPage();
+  display.on('pageerror', (err) => hostedErrors.push(err.message));
+  await display.goto(`${hosted.url}${href}`);
+  await display.locator('[data-testid="display-page"][data-state="between"]').waitFor({ timeout: 10000 });
+  await hp.bringToFront();
+  await hp.locator('[data-testid="reveal"]:enabled').waitFor();
+  await hp.getByTestId('reveal').click();
+  const next = (await hp.getByTestId('presenting-name').innerText()).trim();
+  await display.locator('[data-testid="display-name"]').getByText(next, { exact: true }).waitFor({ timeout: 8000 });
+  assert.deepEqual(await display.evaluate(() => window.__cspViolations), []);
+  await display.close();
+  hostedContext.off('request', listen);
+  assert.deepEqual(seen.filter((url) => !url.startsWith(hosted.url) && !/^(data|blob):/.test(url)), [], 'the display made a request off the site');
+  assert.deepEqual(hostedErrors, []);
 });
 
 await step('the hosted page cannot send data to its own host or to any other site', async () => {
