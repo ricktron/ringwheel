@@ -15,7 +15,8 @@ type DeferHow = 'after_next' | 'next_meeting' | 'end';
 type Asking = { kind: 'defer'; entry: number; name: string; presenting: boolean; seen: string } | { kind: 'skip'; entry: number; name: string; seen: string } | null;
 
 /**
- * The in-class view, and the one teacher view fit for mirroring.
+ * The in-class view. The one teacher view that may be mirrored, and only while
+ * Peek is not held; the student display is the projector view.
  *
  * As it opens it shows only names the class has already been shown: who is
  * presenting, counts, and reasons. The alphabetical list of students is closed

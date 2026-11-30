@@ -573,7 +573,7 @@ export async function runDisplayChecks({ browser, app, step, shot, unnamedContro
   });
 
   // =========================================================================
-  await step('the record downloads as a classroom record (CSV), not a backup: one row per presenter in drawn order, and no cell a spreadsheet would run as a formula', async () => {
+  await step('the record downloads as a classroom record (CSV), not a backup: one row per presenter in drawn order, and cells that start with = + - @ are prefixed', async () => {
     const R = 'p9-record';
     await t.evaluate(PLANT_CLASS, { id: R, name: 'Period 9 Record', students: ['=HYPERLINK("http://x.invalid")', '+SUM(1,2)', 'Ada "Quoted", Sample', '@cmd'] });
     await openPresent();

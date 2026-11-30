@@ -31,9 +31,9 @@ Presentations are kept in this browser, in either mode.
 
 - [ ] Open Presentations and check the class named at the top is the one you mean to use.
 - [ ] The line under the class says "Today is" with the right date.
-- [ ] Open the draw. You should be on the Run view, which says "This view shows only names you
-      have revealed." Mirror that view, and no other. The Record is teacher only: it shows the
-      whole order.
+- [ ] Open the draw. You should be on the Run view. For the projector, use the student display
+      (next item). If you cannot, the Run view may be mirrored instead, but only if you do not
+      hold Peek while it is mirrored. The Record and Peek are teacher only: they show the whole order.
 - [ ] Mark anyone absent with "Absent today, and other students", then close the list again.
 - [ ] "Reveal next presenter", then "Done". After each press the green line should say "Saved."
       If it says "NOT SAVED", nothing was changed: read the reason on the same line.
@@ -43,7 +43,7 @@ Presentations are kept in this browser, in either mode.
 - [ ] Using a projector window: on the Run view press "Open the student display", drag that window
       to the projector and make it full screen. It should say "Presentations will begin shortly"
       or show the presenter. Reveal on the console and check the display changes within a few
-      seconds. Mirror only the display window or the Run view, never the Record or Peek.
+      seconds. Show the display window on the projector, not the console.
 - [ ] Keyboard shortcuts start off. Turn them on with the switch only if you want them, and only
       after any typing is done.
 

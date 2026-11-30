@@ -11,8 +11,8 @@
 import assert from 'node:assert/strict';
 
 const STUDENTS = ['Ada Sample', 'Ben Placeholder', 'Cy Demo', 'Dee Fixture', 'Eli Testcase', 'Fay Example', 'Gus Madeup', 'Hal Nobody', 'Ivy Pretend', 'Jo Invented'];
-const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek.';
-const TEACHER_SCREEN_NOTE = 'Teacher screen. Switch to the Run view before mirroring to the projector.';
+const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek. For the projector, use the student display.';
+const TEACHER_SCREEN_NOTE = 'Teacher screen. For the projector, use the student display: open it from the Run view.';
 const TEACHER_ONLY_WARNING = 'Teacher only. This screen shows names that have not been revealed. Do not show it on the projector.';
 const HIDDEN_NOT_LOCKED = "Hidden from the projector, not locked. Anyone who can use this computer's browser, or open a backup file, can see the order.";
 const STALE = 'This class changed in another tab or window. Showing the current state.';

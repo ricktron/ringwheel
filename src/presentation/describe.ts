@@ -67,20 +67,25 @@ export const HIDDEN_NOT_LOCKED = "Hidden from the projector, not locked. Anyone 
 
 export const BACKUP_CONTAINS_ORDER = 'A backup of a class with an unfinished draw contains the order.';
 
-/** For the one teacher view that is meant to be mirrored. */
-export const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek.';
+/**
+ * For the Run view. It shows only revealed names unless Peek is held, so it is
+ * never described as safe to mirror without that condition, and it points to
+ * the student display, which is the projector view.
+ */
+export const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek. For the projector, use the student display.';
 
 /** For any screen that shows names that have not been revealed. */
 export const TEACHER_ONLY_WARNING = 'Teacher only. This screen shows names that have not been revealed. Do not show it on the projector.';
 
 /** For the other teacher screens. They are not described as fit for the projector. */
-export const TEACHER_SCREEN_NOTE = 'Teacher screen. Switch to the Run view before mirroring to the projector.';
+export const TEACHER_SCREEN_NOTE = 'Teacher screen. For the projector, use the student display: open it from the Run view.';
 
 export type PresentScreen = 'run' | 'display' | 'home' | 'eligibility' | 'setup' | 'schedule' | 'record' | 'peek';
 
 /**
- * Who each screen is for. Only the default Run view is treated as fit for
- * routine mirroring, and the student display is the projector's own view.
+ * Who each screen is for. The student display is the projector's own view.
+ * The Run view is the only teacher view that may be mirrored, and only while
+ * Peek is not held ('mirror_ok' means exactly that, never "safe").
  * Every other screen is a teacher screen, whether or not it shows the order.
  */
 export const PRESENT_SCREENS: Record<PresentScreen, { audience: 'projector' | 'mirror_ok' | 'teacher'; showsUnrevealedOrder: boolean }> = {

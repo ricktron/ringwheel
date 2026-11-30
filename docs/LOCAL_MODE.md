@@ -203,7 +203,12 @@ Guarantees, each covered by a test:
 - A delete, replace or undo is refused, with nothing changed, if the class is no longer what
   the page showed. See "Destructive actions and other tabs" above.
 - A backup is recorded only on the teacher's confirmation, never by the download starting.
-- Exported CSV cells that a spreadsheet would treat as a formula are neutralized.
+- Exported CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed
+  with an apostrophe, so a spreadsheet shows them as text. Known gap (2026-11-30): a value that
+  hides a formula behind a leading control character is not prefixed; in LibreOffice Calc's
+  default import, a name beginning with an invisible NUL character followed by `=1+1` was run as a
+  formula. Such a value can only arrive through an edited backup or roster file. A correction is
+  proposed for the owner's decision; until then, do not claim every formula is prevented.
 - A CSV import shows what would be added and what would be skipped, and why, before adding.
 - The same student is recognized by email when both entries have one, otherwise by name.
   Two students with the same name and different emails are two people.
@@ -491,11 +496,14 @@ These bind PR 10b-2 and PR 10b-3.
 | B7 | Capacity stays at 2 MiB per class. |
 | B8 | The third PR may propose Master Guide v1.2 text. That text is not approved in advance, and D1 to D11 are not changed. |
 
-**Projector safety.** Only the default Run view is treated as fit for routine mirroring. A
+**Projector safety.** The student display (`/present/display`) is the projector view. Of the
+teacher screens, only the default Run view may be mirrored, and only while Peek is not held:
+Peek shows the hidden order inside the Run view. No wording describes the Run view as safe to
+mirror without that condition, and every teacher screen points to the student display. A
 teacher screen that shows names that have not been revealed (the record, Peek) carries the
-explicit warning in `TEACHER_ONLY_WARNING` and is never described as projector-safe. The other
-teacher screens are not described as fit for the projector either. `PRESENT_SCREENS` in
-`describe.ts` is the list, and a test fails if a second screen is marked fit for mirroring.
+explicit warning in `TEACHER_ONLY_WARNING` and is never described as projector-safe.
+`PRESENT_SCREENS` in `describe.ts` is the list, and a test fails if a second screen is marked as
+one that may be mirrored, or if any sentence about mirroring the Run view omits Peek.
 
 ### Display privacy
 
@@ -558,7 +566,7 @@ creates a draw or changes who is presenting.
 | All draws | `/present` | The class's draws with status and progress in words, new draw, archive, restore from archive, discard a draft | Teacher screen |
 | Who is presenting | `/present?view=students` | Class level: "Presenting" or "Not presenting in this class", with a fixed reason. Shows "Spin queue: off" for information only | Teacher screen |
 | Setup (a draft) | `?draw=<id>&view=setup` | Title, timing with the arithmetic in a sentence, meeting dates, who is left out of this draw, "Draw the order" | Teacher screen |
-| Run | `?draw=<id>` | In class: Reveal next presenter, Done, Defer, Skip, Absent today, Undo | **The only view fit for mirroring** |
+| Run | `?draw=<id>` | In class: Reveal next presenter, Done, Show next on deck, Defer, Skip, Absent today, Undo, Peek | Shows only revealed names, **except while Peek is held**. Use the student display for the projector; mirror this view only if you cannot, and never hold Peek while it is mirrored |
 | Schedule | `?draw=<id>&view=schedule` | Estimates as counts, and schedule changes with a preview | Teacher screen |
 | Who is in | `?draw=<id>&view=people` | Leave out, put back in, and students who joined after the draw | Teacher screen |
 | Order | `?draw=<id>&view=setup` | What was drawn, and "Redraw" while nobody has been revealed | Teacher screen |
@@ -693,7 +701,7 @@ instead of a blank page.
 - **The record export.** On the Record view, behind its teacher-only gate: "Download the record
   (CSV)". One row per presenter in drawn order, then anyone added later. It is described as a
   classroom record, not a backup: RingWheel cannot restore from it. It is written with the
-  shared CSV writer, which stops a spreadsheet running a cell as a formula. The file name holds
+  shared CSV writer and its formula prefix (see the known gap under "Privacy"). The file name holds
   the date only, no title or name.
 
 ### How it is tested

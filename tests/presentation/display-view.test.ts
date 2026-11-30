@@ -190,7 +190,7 @@ describe('the record export', () => {
     expect(RECORD_CSV_NOTE).toMatch(/It is not a backup\. RingWheel cannot restore anything from it\./);
   });
 
-  it('cannot run a formula in a spreadsheet, whatever a title or a name holds', () => {
+  it('prefixes every cell that starts with = + - @, in titles and names, and quotes as needed', () => {
     const risky = [
       { id: 's01', name: '=HYPERLINK("http://x.invalid")', email: '', active: true, createdAt: T0 },
       { id: 's02', name: '+SUM(1,2)', email: '', active: true, createdAt: T0 },
