@@ -8,7 +8,8 @@ import type { DrawViewProps } from './props';
 import { listRows, longDate, nextMeetingDate, runView } from './view';
 
 type DeferHow = 'after_next' | 'next_meeting' | 'end';
-type Asking = { kind: 'defer'; entry: number; name: string; presenting: boolean } | { kind: 'skip'; entry: number; name: string } | null;
+/** `seen` is the state of the class when the question was put, so an answer is never applied to a later state. */
+type Asking = { kind: 'defer'; entry: number; name: string; presenting: boolean; seen: string } | { kind: 'skip'; entry: number; name: string; seen: string } | null;
 
 /**
  * The in-class view, and the one teacher view fit for mirroring.
@@ -20,7 +21,11 @@ type Asking = { kind: 'defer'; entry: number; name: string; presenting: boolean 
 export function RunConsole({ desk, draw, locked }: DrawViewProps) {
   const { workspace, press, busy, today } = desk;
   const [listOpen, setListOpen] = useState(false);
-  const [asking, setAsking] = useState<Asking>(null);
+  const [question, setAsking] = useState<Asking>(null);
+  // A question names a presenter by their place in the draw as it was on screen. If the class has
+  // been re-read since (another tab acted, or redrew the order), the question is dropped, not answered.
+  const seen = `${workspace.presentation?.epoch ?? ''}:${workspace.presentation?.rev ?? 0}`;
+  const asking = question && question.seen === seen ? question : null;
   const [deferHow, setDeferHow] = useState<DeferHow>('after_next');
   const [skipReason, setSkipReason] = useState<SkipReason>('will_not_present');
 
@@ -42,11 +47,11 @@ export function RunConsole({ desk, draw, locked }: DrawViewProps) {
 
   const askDefer = (entry: number, name: string, presenting: boolean) => {
     setDeferHow(presenting ? 'after_next' : 'next_meeting');
-    setAsking({ kind: 'defer', entry, name, presenting });
+    setAsking({ kind: 'defer', entry, name, presenting, seen });
   };
   const askSkip = (entry: number, name: string) => {
     setSkipReason('will_not_present');
-    setAsking({ kind: 'skip', entry, name });
+    setAsking({ kind: 'skip', entry, name, seen });
   };
 
   const holdDate = nextMeetingDate(draw, today);

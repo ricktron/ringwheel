@@ -40,6 +40,23 @@ const SCREEN_OF: Record<PresentView, PresentScreen> = {
   record: 'record',
 };
 
+/**
+ * Shown when the class could not be read from storage. Until a read succeeds
+ * the page does not know what storage holds, so it says so and offers one
+ * thing: to read again. If the class was never read, nothing of it is shown.
+ */
+function UnreadNotice({ reason, busy, onRetry }: { reason: string | null; busy: boolean; onRetry(): Promise<void> }) {
+  return (
+    <div className="rounded-xl border-2 border-bad bg-bad/10 p-4" role="alert" data-testid="class-unread">
+      <p className="font-bold text-bad">This class could not be read from browser storage ({reason ?? 'no reason was given'}).</p>
+      <p className="mt-1">Nothing here can be changed until it has been read. Nothing was changed by this.</p>
+      <button type="button" className="btn mt-3" disabled={busy} onClick={() => void onRetry()} data-testid="read-again">
+        Read this class again
+      </button>
+    </div>
+  );
+}
+
 /** The draws in a stored record, whatever state the record is in. */
 function drawsOf(data: PresentationData | undefined): PresentationDraw[] {
   const list: unknown = data?.draws;
@@ -89,7 +106,9 @@ function PresentDesk({ flash, setFlash }: { flash: string | null; setFlash(text:
     return found;
   }, [damaged, draws]);
   const moved = !!data?.movedTo;
-  const locked = loading || missing || damaged || moved;
+  // Nothing may be pressed against a class this page has not just read from storage.
+  const unread = desk.unread !== null;
+  const locked = loading || missing || unread || damaged || moved;
 
   const drawId = params.get('draw');
   const draw = drawId ? (draws.find((candidate) => candidate.id === drawId) ?? null) : null;
@@ -181,6 +200,8 @@ function PresentDesk({ flash, setFlash }: { flash: string | null; setFlash(text:
           className={`rounded-xl border-2 px-4 py-2 text-lg font-bold ${statusTone}`}
           role={status.kind === 'failed' ? 'alert' : 'status'}
           data-testid="save-status"
+          tabIndex={-1}
+          data-focus-fallback
           data-kind={status.kind}
           data-count={desk.statusCount}
         >
@@ -205,8 +226,11 @@ function PresentDesk({ flash, setFlash }: { flash: string | null; setFlash(text:
             . Or choose another class above.
           </p>
         </div>
+      ) : unread && !desk.everRead ? (
+        <UnreadNotice reason={desk.unread} busy={desk.busy} onRetry={desk.reload} />
       ) : (
         <>
+          {unread && <UnreadNotice reason={desk.unread} busy={desk.busy} onRetry={desk.reload} />}
           {damaged && check && !check.ok && (
             <div className="rounded-xl border-2 border-bad bg-bad/10 p-4" role="alert" data-testid="damaged-banner">
               <h2 className="text-xl font-bold text-bad">Presentations in this class are read-only</h2>
@@ -221,7 +245,10 @@ function PresentDesk({ flash, setFlash }: { flash: string | null; setFlash(text:
             </div>
           )}
 
-          <Continuation desk={desk} damaged={damaged} onContinued={onContinued} onOpenClass={(id) => openClass(id, true)} />
+          {/* In a boundary of its own: a damaged class-level field must not take the page down with it. */}
+          <PresentBoundary>
+            <Continuation desk={desk} damaged={damaged} onContinued={onContinued} onOpenClass={(id) => openClass(id, true)} />
+          </PresentBoundary>
 
           {drawId && !draw && (
             <p className="rounded-xl border border-sun bg-sun/10 p-3" role="status" data-testid="draw-not-here">

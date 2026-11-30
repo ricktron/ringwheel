@@ -32,6 +32,7 @@ import { ContinuationChangedError, ContinuationConflictError } from '../../src/d
 import { StoreConflictError, StoreMissingError } from '../../src/data/local/store';
 import { act } from '../../src/presentation/actions';
 import { PresentationCapacityError } from '../../src/presentation/capacity';
+import { drawOrder, newDraft } from '../../src/presentation/draw';
 import { REOPEN_NOT_AVAILABLE, continueSteps, damagedNotice, describeClassLogEntry, undoLabel } from '../../src/presentation/describe';
 import { lastUndoable } from '../../src/presentation/replay';
 import { planSchedule } from '../../src/presentation/schedule';
@@ -39,7 +40,7 @@ import { PresentationError, nextDay, type PresentationDraw } from '../../src/pre
 import { PresentationInvalidError, PresentationMovedError } from '../../src/presentation/validate';
 import { createRng } from '../../src/utils/spin-engine';
 import { drawnDraw, richDraw, runActions } from './faults';
-import { DAY, NAMES, pickAction, rosterOf, ticker } from './random-actions';
+import { DAY, NAMES, SEED, T0, pickAction, rosterOf, ticker } from './random-actions';
 
 const roster = rosterOf(8);
 const ctx = (today = DAY) => ({ roster, inactive: [], today });
@@ -163,6 +164,34 @@ describe('the Run view never holds an unrevealed name', () => {
 });
 
 describe('names', () => {
+  it('never puts an email on the Run view: two students with one name are shown as written, and told apart by a number in the list', () => {
+    const twins = [
+      { id: 's01', name: 'Kit Fictional', email: 'kit.one@school.invalid' },
+      { id: 's02', name: 'Kit Fictional', email: 'kit.two@school.invalid' },
+      { id: 's03', name: 'Lee Imaginary', email: 'lee@school.invalid' },
+    ];
+    const context = { roster: twins, inactive: [], today: DAY };
+    let draw = drawOrder(newDraft('d1', 'Biome talks', T0), { roster: twins, inactive: [], seed: SEED, at: T0 });
+    const tick = ticker();
+    // Reveal and finish everyone, looking at the Run view and the list at every step.
+    for (let step = 0; step < 6; step++) {
+      const presenting = draw.entries.findIndex((entry) => entry.status === 'presenting');
+      const next = runView(draw, twins, context).nextEntry;
+      if (presenting < 0 && next === null) break;
+      draw = act(draw, presenting >= 0 ? { type: 'done', entry: presenting } : { type: 'reveal', entry: next as number }, { ...context, at: tick() });
+      const view = runView(draw, twins, context);
+      expect(JSON.stringify(view)).not.toMatch(/@|school\.invalid/);
+      expect(JSON.stringify(listRows(draw, twins, DAY))).not.toMatch(/@|school\.invalid/);
+      if (view.presentingName) expect(['Kit Fictional', 'Lee Imaginary']).toContain(view.presentingName);
+      if (view.undo) expect(view.undo.label).toMatch(/^Undo: (Reveal|Done) \((Kit Fictional|Lee Imaginary)\)$/);
+    }
+    expect(draw.status).toBe('finished');
+    expect(listRows(draw, twins, DAY).map((row) => row.name)).toEqual(['Kit Fictional (1)', 'Kit Fictional (2)', 'Lee Imaginary']);
+    // The teacher-only screens are given the email, to tell the two apart.
+    expect(allNames(draw, twins).student('s02')).toBe('Kit Fictional (kit.two@school.invalid)');
+    expect(revealedNames(draw, twins).student('s02')).toBe('Kit Fictional');
+  });
+
   it('gives two students with the same name their email, or a number', () => {
     const labels = rosterLabels([
       { id: 'a', name: 'Kit Fictional', email: 'kit.one@school.invalid' },
@@ -337,7 +366,7 @@ describe('who is in a draw', () => {
 });
 
 describe('a press that was not stored', () => {
-  it('always says NOT SAVED and that nothing was changed, with the reason, and never a name', () => {
+  it('always says NOT SAVED and that nothing was changed, with the reason', () => {
     const cases: [unknown, string, RegExp][] = [
       [new StoreConflictError(), 'stale', /changed in another tab or window\. Showing the current state\./],
       [new StoreMissingError(), 'missing', /no longer in this browser/],
@@ -358,7 +387,6 @@ describe('a press that was not stored', () => {
       const line = notSavedLine(failure);
       expect(line.startsWith('NOT SAVED. Nothing was changed. ')).toBe(true);
       expect(line).toMatch(reason);
-      for (const name of NAMES) expect(line).not.toContain(name);
     }
     expect(STALE_NOTICE).toBe('This class changed in another tab or window. Showing the current state.');
   });

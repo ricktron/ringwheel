@@ -35,9 +35,12 @@ type Asking = 'continue' | 'create_again' | 'create_from_current' | 'reopen_here
  */
 export function Continuation({ desk, damaged, onContinued, onOpenClass }: ContinuationProps) {
   const { store, workspaces } = useData();
-  const { workspace, press, busy, loading, missing } = desk;
+  const { workspace, press, loading, missing, reads } = desk;
+  // While the class is unread, the page does not know what storage holds, so nothing here may be pressed.
+  const busy = desk.busy || desk.unread !== null;
   const [asking, setAsking] = useState<Asking>(null);
-  const [status, setStatus] = useState<ContinuationStatus | null>(null);
+  /** What storage said, and which continuation it said it about. An answer about an earlier one is never shown. */
+  const [answer, setAnswer] = useState<{ about: string; status: ContinuationStatus } | null>(null);
   const [recoveryCopy, setRecoveryCopy] = useState(false);
   const [statusProblem, setStatusProblem] = useState<string | null>(null);
 
@@ -50,7 +53,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
   // Where the continuation stands. Reads only: looking never creates or changes anything.
   useEffect(() => {
     let cancelled = false;
-    if (movedKey === '' || loading || missing) return;
+    if (movedKey === '' || loading || missing || damaged) return;
     (async () => {
       const next = await continuationStatus(store, classId);
       let copy = false;
@@ -59,7 +62,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
         copy = points.some((point) => point.bundles.some((bundle) => bundle.workspace.id === next.destinationId));
       }
       if (cancelled) return;
-      setStatus(next);
+      setAnswer({ about: movedKey, status: next });
       setRecoveryCopy(copy);
       setStatusProblem(null);
     })().catch((err: unknown) => {
@@ -68,14 +71,17 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
     return () => {
       cancelled = true;
     };
-    // `workspaces` is the class list: it changes when a class is created, deleted or put back.
-  }, [store, classId, movedKey, classRev, workspaces, loading, missing]);
+    // `workspaces` is the class list: it changes when this tab creates, deletes or puts back a class.
+    // `reads` goes up whenever this page reads or writes the class, which includes coming back to
+    // the tab: another tab may have deleted or restored the other class in the meantime.
+  }, [store, classId, movedKey, classRev, workspaces, loading, missing, damaged, reads]);
 
   // A record that does not check out cannot be measured or continued. The page says so above.
-  if (loading || missing || !data || (damaged && !moved)) return null;
+  // Nothing in such a record can be relied on, the "continued" marker included.
+  if (loading || missing || !data || damaged) return null;
 
-  const usage = damaged ? null : usageOf(workspace);
-  const line = usage ? capacityLine(usage) : { tone: 'info' as const, text: '', offerContinue: false };
+  const usage = usageOf(workspace);
+  const line = capacityLine(usage);
   const lineTone = line.tone === 'stop' ? 'border-2 border-bad bg-bad/10' : line.tone === 'notice' ? 'border-2 border-sun bg-sun/10' : '';
 
   const run = async () => {
@@ -90,15 +96,21 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
       return;
     }
     if (what === 'create_again' || what === 'create_from_current') {
-      await press(async ({ store: s, classId: id, now }) => {
-        await finishMoving(s, id, { now, acceptCurrentClass: what === 'create_from_current' });
-      }, 'Saved. The class these presentations continue in was created.');
+      // The service reports whether it created the class or found it already there. The page says which.
+      let created = false;
+      await press(
+        async ({ store: s, classId: id, now }) => {
+          created = (await finishMoving(s, id, { now, acceptCurrentClass: what === 'create_from_current' })).created;
+        },
+        () => (created ? 'Saved. The class these presentations continue in was created.' : 'Nothing needed to be created: the class these presentations continue in is already in this browser. Nothing was changed.')
+      );
     } else if (what === 'reopen_here') {
       await press(({ store: s, classId: id, token, now }) => reopenPresentations(s, id, token, now), 'Saved. Presentations are reopened in this class.');
     }
     setAsking(null);
   };
 
+  const status = answer && answer.about === movedKey ? answer.status : null;
   const current = moved && status && status.state !== 'not_continued' ? status : null;
   const wording = current
     ? describeContinuation(current.state, {
@@ -139,7 +151,7 @@ export function Continuation({ desk, damaged, onContinued, onOpenClass }: Contin
 
   return (
     <div className="space-y-3" data-testid="capacity-area">
-      {!moved && usage && (
+      {!moved && (
         <div className={`rounded-xl p-3 ${lineTone} ${line.tone === 'info' ? 'text-sm text-ink-dim' : ''}`} data-testid="capacity-line" data-level={usage.level} data-tone={line.tone} role={line.tone === 'info' ? undefined : 'status'}>
           <p className={line.tone === 'info' ? '' : 'font-semibold'}>{line.text}</p>
           {line.offerContinue && (

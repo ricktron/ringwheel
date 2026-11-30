@@ -61,8 +61,12 @@ export interface RosterStudent extends RosterEntry {
 /**
  * A label for each roster student. Two students with the same name get their
  * email, or a number, so the teacher can tell them apart.
+ *
+ * An email is the teacher's information. With `emails` false it is never
+ * used, and a number is given instead: that is the form for anything on the
+ * Run view, which may be on the projector.
  */
-export function rosterLabels(roster: RosterStudent[]): Map<string, string> {
+export function rosterLabels(roster: RosterStudent[], emails = true): Map<string, string> {
   const count = new Map<string, number>();
   for (const student of roster) count.set(student.name, (count.get(student.name) ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -74,7 +78,7 @@ export function rosterLabels(roster: RosterStudent[]): Map<string, string> {
     }
     const n = (seen.get(student.name) ?? 0) + 1;
     seen.set(student.name, n);
-    labels.set(student.id, `${student.name} (${student.email ? student.email : n})`);
+    labels.set(student.id, `${student.name} (${emails && student.email ? student.email : n})`);
   }
   return labels;
 }
@@ -95,18 +99,25 @@ export function allNames(draw: PresentationDraw, roster: RosterStudent[]): Names
   };
 }
 
+/** The name as written on the roster (or at the draw), with nothing added. This is what a class may be shown. */
+function writtenName(draw: PresentationDraw, index: number, roster: RosterStudent[]): string {
+  const entry = draw.entries[index];
+  if (!entry) return '?';
+  return roster.find((student) => student.id === entry.studentId)?.name ?? entry.nameAtDraw;
+}
+
 /**
  * Names for the view that may be mirrored: a name is given only for a
- * presenter the class has already been shown. Everyone else is a placeholder.
+ * presenter the class has already been shown, and it is the name as written,
+ * never an email. Everyone else is a placeholder.
  */
 export function revealedNames(draw: PresentationDraw, roster: RosterStudent[]): Names {
-  const labels = rosterLabels(roster);
   const shown = (index: number): boolean => draw.entries[index]?.revealedAt != null;
   return {
-    entry: (index) => (shown(index) ? entryName(draw, index, labels) : UNREVEALED_PRESENTER),
+    entry: (index) => (shown(index) ? writtenName(draw, index, roster) : UNREVEALED_PRESENTER),
     student: (id) => {
       const index = draw.entries.findIndex((entry) => entry.studentId === id);
-      return index >= 0 && shown(index) ? entryName(draw, index, labels) : UNREVEALED_STUDENT;
+      return index >= 0 && shown(index) ? writtenName(draw, index, roster) : UNREVEALED_STUDENT;
     },
   };
 }
@@ -144,7 +155,7 @@ export interface RunView {
 }
 
 export function runView(draw: PresentationDraw, roster: RosterStudent[], ctx: EligibilityContext): RunView {
-  const labels = rosterLabels(roster);
+  // Every name in this view comes through `revealedNames`, and from nowhere else.
   const names = revealedNames(draw, roster);
   const presenting = draw.entries.findIndex((entry) => entry.status === 'presenting');
   const onDeck = draw.entries.findIndex((entry) => entry.status === 'on_deck');
@@ -172,8 +183,8 @@ export function runView(draw: PresentationDraw, roster: RosterStudent[], ctx: El
     title: draw.title,
     state: archived ? 'archived' : presenting >= 0 ? 'presenting' : !open ? 'finished' : done > 0 || draw.entries.some((entry) => entry.revealedAt !== null) ? 'between' : 'not_started',
     presentingEntry: presenting >= 0 ? presenting : null,
-    presentingName: presenting >= 0 ? entryName(draw, presenting, labels) : null,
-    onDeckName: onDeck >= 0 ? entryName(draw, onDeck, labels) : null,
+    presentingName: presenting >= 0 ? names.entry(presenting) : null,
+    onDeckName: onDeck >= 0 ? names.entry(onDeck) : null,
     done,
     total,
     doneToday,
@@ -210,7 +221,8 @@ export interface ListRow {
  * drawn order, and no place in the order is included.
  */
 export function listRows(draw: PresentationDraw, roster: RosterStudent[], today: DateKey): ListRow[] {
-  const labels = rosterLabels(roster);
+  // This list opens on the Run view, so two students with one name are told apart by a number, never an email.
+  const labels = rosterLabels(roster, false);
   return draw.entries
     .map((entry, index): ListRow => {
       const absentToday = draw.absences.some((absence) => absence.entry === index && absence.date === today);

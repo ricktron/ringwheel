@@ -159,6 +159,11 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
   };
   /** Answer the open confirmation with its confirm button. */
   const confirm = (tab = t) => saved(tab.getByTestId('confirm-yes'), tab);
+  /**
+   * The controls stay off for half a second after every press. Before asserting that a control is off
+   * for a reason of its own, wait that out, so the assertion cannot pass by accident.
+   */
+  const settled = (tab = t) => tab.waitForTimeout(700);
 
   const openPresent = async (query = '', tab = t) => {
     await tab.goto(`${app.url}/present${query}`);
@@ -494,6 +499,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     const all = countsBefore(null);
     assert.equal(all.total, 4);
     assert.equal((await t.getByTestId('next-line').innerText()).trim(), `Nobody is available right now (${all.text}).`);
+    await settled();
     assert.ok(await t.getByTestId('reveal').isDisabled());
     await assertNoneShown(['Cy Demo', w1.name, w2.name, w3.name, 'Ada Sample', 'Ben Placeholder'], 'Run view with four students passed over');
 
@@ -650,7 +656,9 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     assert.equal(end.events.length, 17);
     assert.equal(end.events.filter((event) => event.t === 'undo').length, 8);
     await assertNoneShown([who], 'Run view after the reveal was undone');
+    await settled();
     assert.ok(await t.getByTestId('undo').isDisabled(), 'nothing is left to undo');
+    assert.ok(await t.getByTestId('reveal').isEnabled(), 'the controls did not come back after the press');
   });
 
   // =========================================================================
@@ -813,7 +821,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     assert.equal(await statusText(), 'Saving…');
     assert.equal(await presentingName(), null, 'a name was shown before storage accepted the reveal');
     assert.ok(await t.getByTestId('reveal').isDisabled(), 'the button can be pressed again while its write is in flight');
-    // And a third, while the first is still in flight.
+    // And a third, while the first is still in flight. (A double-click after a write has finished is in the review step below.)
     await t.getByTestId('reveal').dispatchEvent('click');
     await t.waitForTimeout(200);
     assert.equal(await t.evaluate(() => window.__calls), 1, 'a second press started a second write');
@@ -903,7 +911,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     let tooFull = null;
     let lastStored = storedFull;
     for (let i = 0; i < 8 && !tooFull; i++) {
-      const result = await press((await t.getByTestId('done').isEnabled()) ? t.getByTestId('done') : t.getByTestId('reveal'));
+      const result = await press((await presentingName()) ? t.getByTestId('done') : t.getByTestId('reveal'));
       if (result.kind === 'failed') tooFull = result;
       else lastStored = JSON.stringify((await classOf('cap-full')).presentation);
     }
@@ -920,7 +928,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
   let fullDrawId = '';
   let firstCreation = '';
   let continuedId = '';
-  await step('A14: "Continue in a new class" says exactly what it will do and does it in one step; the old class is read-only for presentations and still spins; the new class resumes at the same presenter', async () => {
+  await step('A14: "Continue in a new class" says exactly what it will do, and cancelling changes nothing; the old class is read-only for presentations and still spins; the new class resumes at the same presenter', async () => {
     // Someone is presenting in the 91% class when it is continued.
     await chooseClass('History 91');
     await t.getByTestId('open-draw').click();
@@ -1094,7 +1102,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     assert.equal((await confirm()).text, 'Saved. Presentations are reopened in this class.');
     await t.getByTestId('continuation-panel').waitFor({ state: 'detached' });
     assert.equal((await classOf('cap-76')).presentation.movedTo, null);
-    assert.ok(await t.getByTestId('new-draw-title').isEnabled(), 'a reopened class should accept work again');
+    await t.locator('[data-testid="new-draw-title"]:enabled').waitFor({ timeout: 5000 });
     await t.getByTestId('capacity-line').waitFor();
     // Reopen and "create again" can never both happen: the missing class was not recreated.
     assert.ok(!(await t.evaluate(ALL_CLASSES)).some((item) => item.id === id76));
@@ -1460,6 +1468,8 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await t.keyboard.press('Tab');
     await t.keyboard.press('Enter');
     await t.getByTestId('run-view').waitFor();
+    // The controls come back half a second after a press. A key pressed before that does nothing, by design.
+    await t.locator('[data-testid="reveal"]:enabled').waitFor();
     await t.getByTestId('reveal').focus();
     await t.keyboard.press('Enter');
     await t.getByTestId('presenting-name').waitFor();
@@ -1541,6 +1551,7 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await home().filter({ hasText: 'Biome talks' }).getByTestId('open-draw').click();
     await t.getByTestId('run-view').waitFor();
     assert.equal((await t.getByTestId('nobody-presenting').innerText()).trim(), 'This draw is archived.');
+    await settled();
     assert.ok(await t.getByTestId('reveal').isDisabled());
     await saved(t.getByTestId('unarchive'));
     assert.equal((await drawOf(P5, drawId)).status, 'finished');
@@ -1616,6 +1627,308 @@ export async function runPresentChecks({ browser, app, step, shot, unnamedContro
     await m.locator('[data-testid="present-page"][data-loading="false"]').waitFor();
     await m.getByTestId('no-draws').waitFor();
     await memory.close();
+  });
+
+  // =========================================================================
+  // Failure injection for the save line. Three different failures around one write ("Create it again",
+  // which stores a class and then has the page read storage back) must give three different, true answers.
+  const ARM = async (mode) => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    if (!window.__real) {
+      window.__real = { get: IndexedDbStore.prototype.getWorkspace, write: IndexedDbStore.prototype.continuePresentation, add: IDBObjectStore.prototype.add };
+      IndexedDbStore.prototype.getWorkspace = function (...args) {
+        if (window.__reads === 'throw') return Promise.reject(new DOMException('The database connection is closing.', 'InvalidStateError'));
+        if (window.__reads === 'gone') return Promise.resolve(null);
+        return window.__real.get.apply(this, args);
+      };
+      IndexedDbStore.prototype.continuePresentation = async function (...args) {
+        const result = await window.__real.write.apply(this, args);
+        // The write is committed. Only now do reads start to fail.
+        if (window.__afterWrite) window.__reads = window.__afterWrite;
+        return result;
+      };
+      IDBObjectStore.prototype.add = function (...args) {
+        if (window.__writes === 'throw') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        return window.__real.add.apply(this, args);
+      };
+    }
+    window.__reads = null;
+    window.__writes = mode === 'write_fails' ? 'throw' : null;
+    window.__afterWrite = mode === 'read_fails_after' ? 'throw' : mode === 'class_gone_after' ? 'gone' : null;
+  };
+  const LOSE_CLASS = async (id) => {
+    const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+    const { seenClasses } = await import('/src/data/local/workspaces.ts');
+    const store = await IndexedDbStore.open(indexedDB);
+    await store.replaceClasses({ remove: [{ id, expected: (await seenClasses(store))[id], recover: false }], put: [] });
+    store.close();
+  };
+
+  await step('F1: a write that storage accepted is never reported as "NOT SAVED. Nothing was changed", whatever fails afterwards: the write failing, the read-back failing, and the class vanishing give three different, true answers', async () => {
+    await context.clock.setFixedTime(new Date(DAY1));
+    await t.evaluate(PLANT_FULL, { id: 'inject', name: 'Injection class', fill: 0.76 });
+    await t.reload();
+    await openPresent();
+    await chooseClass('Injection class');
+    await t.getByTestId('continue-in-new-class').click();
+    await t.getByTestId('confirm-yes').click();
+    await t.locator('[data-testid="save-status"][data-kind="saved"]').getByText(/Continued in "Injection class \(continued\)"/).waitFor({ timeout: 20000 });
+    const destination = (await t.evaluate(ALL_CLASSES)).find((item) => item.name === 'Injection class (continued)').id;
+    const exists = async () => (await t.evaluate(ALL_CLASSES)).some((item) => item.id === destination);
+    const lost = async () => {
+      await t.evaluate(LOSE_CLASS, destination);
+      await t.reload();
+      await openPresent();
+      await chooseClass('Injection class');
+      await t.locator('[data-testid="continuation-panel"][data-state="missing_unchanged"]').waitFor({ timeout: 15000 });
+      assert.equal(await exists(), false);
+    };
+    const createAgain = async () => {
+      await t.getByTestId('choice-create_again').click();
+      return press(t.getByTestId('confirm-yes'));
+    };
+
+    // 1. The write itself fails. Nothing is stored, and the page says exactly that.
+    await lost();
+    await t.evaluate(ARM, 'write_fails');
+    const failed = await createAgain();
+    assert.equal(failed.kind, 'failed');
+    assert.equal(failed.text, 'NOT SAVED. Nothing was changed. The browser could not save it (The quota has been exceeded.).');
+    assert.equal(await exists(), false, 'a failed write stored a class');
+    assert.equal(await t.getByTestId('class-unread').count(), 0, 'the class was read back fine, so nothing should be locked');
+    await t.locator('[data-testid="continuation-panel"][data-state="missing_unchanged"]').waitFor();
+
+    // 2. The write is committed, and then the page cannot read storage back.
+    await t.evaluate(ARM, 'read_fails_after');
+    const unread = await createAgain();
+    assert.equal(await exists(), true, 'the write was not committed, so this case tests nothing');
+    assert.equal(unread.kind, 'saved', `storage accepted the write, but the page said: ${unread.text}`);
+    assert.doesNotMatch(unread.text, /NOT SAVED|Nothing was changed/);
+    assert.equal(unread.text, 'Saved. The class these presentations continue in was created. The page could not read this class back from browser storage afterwards, so what is shown below may be out of date.');
+    // The page no longer knows what storage holds, so nothing can be pressed until it has read it again.
+    const alert = t.getByTestId('class-unread');
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /This class could not be read from browser storage \(The database connection is closing\.\)\.\s+Nothing here can be changed until it has been read\./);
+    await settled();
+    assert.ok(await t.getByTestId('new-draw').isDisabled());
+    assert.ok(await t.getByTestId('new-draw-title').isDisabled());
+    for (const button of await t.getByTestId('capacity-area').getByRole('button').all()) assert.ok(await button.isDisabled(), 'a continuation button can be pressed while the class is unread');
+    await shot(t, 'p32-saved-but-unread');
+    // Reading again fails while storage is still failing, and says so. It does not unlock anything.
+    await t.getByTestId('read-again').click();
+    await t.waitForTimeout(300);
+    assert.equal(await alert.count(), 1);
+    await t.evaluate(ARM, 'nothing');
+    await t.getByTestId('read-again').click();
+    await alert.waitFor({ state: 'detached' });
+    await t.locator('[data-testid="continuation-panel"][data-state="continued"]').waitFor({ timeout: 15000 });
+
+    // 3. The write is committed, and then the class is no longer there to read.
+    await lost();
+    await t.evaluate(ARM, 'class_gone_after');
+    const gone = await createAgain();
+    assert.equal(await exists(), true, 'the write was not committed, so this case tests nothing');
+    assert.equal(gone.kind, 'saved', `storage accepted the write, but the page said: ${gone.text}`);
+    assert.doesNotMatch(gone.text, /NOT SAVED|Nothing was changed/);
+    assert.equal(gone.text, 'Saved. The class these presentations continue in was created.');
+    await t.getByTestId('class-missing').waitFor();
+    assert.equal(await t.getByTestId('home-view').count(), 0);
+    await shot(t, 'p33-saved-then-class-gone');
+    await t.evaluate(ARM, 'nothing');
+    await t.reload();
+    await openPresent();
+    await t.locator('[data-testid="continuation-panel"][data-state="continued"]').waitFor({ timeout: 15000 });
+  });
+
+  await step('F2: when the class cannot be read as the page opens, nothing of it is shown and nothing can be pressed until it has been read', async () => {
+    const t3 = await context.newPage();
+    t3.on('pageerror', (err) => errors.push(err.message));
+    // In this tab, reading one class from the database fails for as long as the flag is set. Listing the classes still works.
+    await t3.addInitScript(() => {
+      const real = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (...args) {
+        if (localStorage.getItem('e2e.failRead')) throw new DOMException('The database could not be read.', 'UnknownError');
+        return real.apply(this, args);
+      };
+    });
+    await openPresent();
+    await chooseClass('Period 5 Biology');
+    const before = await t.evaluate(SNAPSHOT);
+    await t.evaluate(() => localStorage.setItem('e2e.failRead', '1'));
+    await t3.goto(`${app.url}/present?draw=${labId}`);
+    await t3.locator('[data-testid="present-page"][data-loading="false"]').waitFor({ timeout: 15000 });
+    const alert = t3.getByTestId('class-unread');
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /This class could not be read from browser storage \(The database could not be read\.\)\.\s+Nothing here can be changed until it has been read\./);
+    assert.equal(await alert.getAttribute('role'), 'alert');
+    // Nothing from the class is on the page: no draw, no presenter, no button that writes.
+    for (const id of ['run-view', 'home-view', 'presenting-name', 'reveal', 'done', 'undo', 'new-draw', 'draw-header', 'capacity-line', 'continue-in-new-class']) {
+      assert.equal(await t3.getByTestId(id).count(), 0, `${id} is on the page although the class was never read`);
+    }
+    await assertNoneShown([...STUDENTS, 'Kit Fictional', 'Lee Imaginary', 'Lab reports'], 'a class that could not be read', t3);
+    await shot(t3, 'p34-class-not-read');
+    // Still failing: "Read this class again" does not unlock the page.
+    await t3.getByTestId('read-again').click();
+    await t3.waitForTimeout(300);
+    assert.equal(await t3.getByTestId('run-view').count(), 0);
+    assert.equal(await alert.count(), 1);
+    assert.equal(await t.evaluate(SNAPSHOT), before, 'a page that could not read the class changed storage');
+    // Once storage answers, the page shows the class and works.
+    await t.evaluate(() => localStorage.removeItem('e2e.failRead'));
+    await t3.getByTestId('read-again').click();
+    await t3.getByTestId('run-view').waitFor();
+    assert.equal(await alert.count(), 0);
+    await saved(t3.getByTestId('reveal'), t3);
+    await saved(t3.getByTestId('done'), t3);
+    await t3.close();
+  });
+
+  // =========================================================================
+  await step('review findings: a real double-click presses once; no email reaches the Run view; a question left open across a re-read is dropped, not applied to someone else; a damaged class-level field does not blank the page; the recovery panel looks again when the teacher comes back, and never claims a creation that did not happen; focus is not lost after a dialog', async () => {
+    await context.clock.setFixedTime(new Date(DAY1));
+    const TWINS = 'twins-class';
+    await t.evaluate(async (id) => {
+      const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+      const { createWorkspace } = await import('/src/data/local/schema.ts');
+      const store = await IndexedDbStore.open(indexedDB);
+      const at = '2026-11-01T14:00:00.000Z';
+      const students = [
+        ['s01', 'Kit Fictional', 'kit.one@school.invalid'],
+        ['s02', 'Kit Fictional', 'kit.two@school.invalid'],
+        ['s03', 'Lee Imaginary', 'lee@school.invalid'],
+        ['s04', 'Ivy Pretend', ''],
+      ].map(([sid, name, email]) => ({ id: sid, name, email, active: true, createdAt: at }));
+      await store.putBundles([{ workspace: { ...createWorkspace('Period 8 Twins', new Date(at)), id, rev: 3, students }, spins: [] }]);
+      store.close();
+    }, TWINS);
+    await t.reload();
+    await openPresent();
+    await chooseClass('Period 8 Twins');
+    await t.getByTestId('new-draw-title').fill('Twin talks');
+    await saved(t.getByTestId('new-draw'));
+    const twinDraw = new URL(t.url()).searchParams.get('draw');
+    // The teacher's own screen tells the two apart by email.
+    assert.match(await t.getByTestId('draft-people').innerText(), /Kit Fictional \(kit\.one@school\.invalid\)/);
+    await t.getByTestId('draw-the-order').click();
+    await confirm();
+    await t.getByTestId('run-view').waitFor();
+
+    // --- A question left open while another tab redraws the order. ---
+    await t.getByTestId('toggle-list').click();
+    const listed = (await t.getByTestId('student-list').locator('li .font-semibold').allInnerTexts()).map((name) => name.trim());
+    assert.deepEqual(listed, ['Ivy Pretend', 'Kit Fictional (1)', 'Kit Fictional (2)', 'Lee Imaginary'], 'the list on the Run view must tell the twins apart by number, not by email');
+    await t.getByRole('button', { name: 'Skip Ivy Pretend' }).click();
+    await t.getByTestId('skip-dialog').waitFor();
+    await openPresent(`?draw=${twinDraw}&view=setup`, t2);
+    await t2.getByTestId('redraw').click();
+    await saved(t2.getByTestId('confirm-yes'), t2);
+    // Back in the first tab: it re-reads, says so, and the question is gone. It was about the order as it was.
+    await t.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await t.getByTestId('skip-dialog').waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await statusText(), STALE);
+    assert.equal(await t.getByTestId('confirm-yes').count(), 0);
+    assert.ok((await drawOf(TWINS, twinDraw)).entries.every((entry) => entry.status === 'waiting'), 'a stale question skipped someone');
+    await t.getByTestId('toggle-list').click();
+
+    // --- No email on the Run view, whoever is presenting, list closed or open. ---
+    for (let i = 0; i < 4; i++) {
+      await saved(t.getByTestId('reveal'));
+      const html = await everythingShown();
+      // Anywhere in the document: text, attributes, the tab title or the address.
+      assert.ok(!/school\.invalid|kit\.one|kit\.two|lee@/.test(html), 'an email address is on the Run view');
+      assert.ok(!(await t.getByTestId('present-page').innerText()).includes('@'), 'an email address is in the text of the Run view');
+      assert.ok(['Kit Fictional', 'Lee Imaginary', 'Ivy Pretend'].includes(await presentingName()), `unexpected name on the Run view: ${await presentingName()}`);
+      assert.match((await t.getByTestId('undo').innerText()).trim(), /^Undo: Reveal \((Kit Fictional|Lee Imaginary|Ivy Pretend)\)$/);
+      if (i === 1) {
+        await t.getByTestId('toggle-list').click();
+        assert.ok(!/@/.test(await t.getByTestId('student-list').innerText()), 'an email address is in the list on the Run view');
+        await shot(t, 'p35-twins-run-view');
+        await t.getByTestId('toggle-list').click();
+      }
+      if (i < 3) await saved(t.getByTestId('done'));
+    }
+
+    // --- A real double-click, the two clicks 150 ms apart, on a button that re-arms with a different action. ---
+    // Undo is showing "Undo: Reveal (...)". After it, the button would say "Undo: Done (...)".
+    const before = await drawOf(TWINS, twinDraw);
+    const undo = t.getByTestId('undo');
+    await undo.click();
+    await t.waitForTimeout(150);
+    await undo.click({ force: true });
+    await t.waitForTimeout(900);
+    const after = await drawOf(TWINS, twinDraw);
+    assert.equal(after.events.length, before.events.length + 1, 'a double-click on Undo undid two actions');
+    assert.equal(after.events.at(-1).t, 'undo');
+    assert.match((await undo.innerText()).trim(), /^Undo: Done \(/);
+    // The same on Home: Archive becomes "Restore from archive" under the pointer.
+    await t.getByTestId('tab-home').click();
+    const row = t.getByTestId('draw-list').locator('li').filter({ hasText: 'Twin talks' });
+    const archive = row.getByRole('button', { name: /Archive Twin talks|Restore Twin talks from the archive/ });
+    await archive.click();
+    await t.waitForTimeout(150);
+    await archive.click({ force: true });
+    await t.waitForTimeout(900);
+    assert.equal((await drawOf(TWINS, twinDraw)).status, 'archived', 'a double-click archived the draw and restored it again');
+    assert.equal(await statusText(), 'Saved. The draw is archived. It can be restored from the archive at any time.');
+    await saved(row.getByRole('button', { name: 'Restore Twin talks from the archive' }));
+
+    // --- Focus after a confirmed dialog whose button is then switched off: it goes to the save line, not nowhere. ---
+    await row.getByTestId('open-draw').click();
+    await t.getByTestId('run-view').waitFor();
+    await saved(t.getByTestId('reveal'));
+    await t.locator('[data-testid="skip"]:enabled').waitFor();
+    await t.getByTestId('skip').focus();
+    await t.keyboard.press('Enter');
+    await t.getByTestId('skip-dialog').waitFor();
+    await confirm();
+    await t.getByTestId('skip-dialog').waitFor({ state: 'detached' });
+    assert.equal(await t.evaluate(() => document.activeElement?.dataset.testid), 'save-status', 'keyboard focus was dropped after the dialog closed');
+
+    // --- The recovery panel looks again when the teacher comes back to the tab. ---
+    await chooseClass('Injection class');
+    await t.locator('[data-testid="continuation-panel"][data-state="continued"]').waitFor({ timeout: 15000 });
+    const destination = (await t.evaluate(ALL_CLASSES)).find((item) => item.name === 'Injection class (continued)').id;
+    await t.evaluate(LOSE_CLASS, destination);
+    await t.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await t.locator('[data-testid="continuation-panel"][data-state="missing_unchanged"]').waitFor({ timeout: 15000 });
+    // Another tab creates the class again. This tab has not been looked at since, so its panel is behind.
+    await t2.evaluate(async () => {
+      const { IndexedDbStore } = await import('/src/data/local/idb-store.ts');
+      const { finishMoving } = await import('/src/data/local/presentations.ts');
+      const store = await IndexedDbStore.open(indexedDB);
+      await finishMoving(store, 'inject');
+      store.close();
+    });
+    const stored = await t.evaluate(SNAPSHOT);
+    await t.getByTestId('choice-create_again').click();
+    const nothing = await press(t.getByTestId('confirm-yes'));
+    // The service found the class already there. The page must not say it created it.
+    assert.equal(nothing.text, 'Nothing needed to be created: the class these presentations continue in is already in this browser. Nothing was changed.');
+    assert.equal(await t.evaluate(SNAPSHOT), stored);
+    await t.locator('[data-testid="continuation-panel"][data-state="continued"]').waitFor({ timeout: 15000 });
+    // And without pressing anything: lose it again elsewhere, come back, and the panel has caught up.
+    await t.evaluate(LOSE_CLASS, destination);
+    await t.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await t.locator('[data-testid="continuation-panel"][data-state="missing_unchanged"]').waitFor({ timeout: 15000 });
+    await t.getByTestId('choice-create_again').click();
+    assert.equal((await confirm()).text, 'Saved. The class these presentations continue in was created.');
+
+    // --- A damaged class-level field: the page explains, it does not go blank. ---
+    const healthy = await classOf('inject');
+    const broken = JSON.parse(JSON.stringify(healthy));
+    delete broken.presentation.movedTo.on;
+    await t.evaluate(RAW_PUT, broken);
+    const brokenStored = JSON.stringify(await classOf('inject'));
+    await openPresent();
+    await t.getByTestId('damaged-banner').waitFor();
+    assert.match(await t.getByTestId('damaged-banner').innerText(), /Presentations in this class are read-only/);
+    assert.ok(await t.getByTestId('present-class').isVisible(), 'the page went blank');
+    assert.ok(await t.getByTestId('new-draw').isDisabled());
+    assert.equal(JSON.stringify(await classOf('inject')), brokenStored);
+    await shot(t, 'p36-damaged-class-level');
+    await t.evaluate(RAW_PUT, healthy);
+    await openPresent();
+    assert.equal(await t.getByTestId('damaged-banner').count(), 0);
   });
 
   // =========================================================================

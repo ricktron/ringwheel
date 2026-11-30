@@ -19,8 +19,9 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
  * A question the teacher must answer before something is done.
  *
  * It is a real modal dialog: the page behind it cannot be reached, Tab stays
- * inside it, Escape cancels, and focus goes back to where it was. Focus starts
- * on Cancel, so a stray Enter never confirms.
+ * inside it, Escape cancels, and focus goes back to where it was (or, if that
+ * control is gone, to the save line). Focus starts on Cancel, so a stray Enter
+ * never confirms.
  */
 export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Cancel', danger, busy, confirmDisabled, onConfirm, onCancel, testId }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -35,7 +36,11 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Ca
     cancelRef.current?.focus();
     return () => {
       if (dialog.open) dialog.close();
-      if (before && before.isConnected) before.focus();
+      // Back to the button that opened it. If that button is gone or switched off (the action changed
+      // the page), go to the line that says what happened, so keyboard focus is never dropped.
+      const usable = before && before.isConnected && !before.matches(':disabled');
+      const target = usable ? before : document.querySelector<HTMLElement>('[data-focus-fallback]');
+      target?.focus();
     };
   }, []);
 
