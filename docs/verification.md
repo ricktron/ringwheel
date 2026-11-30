@@ -25,6 +25,22 @@ Both must finish with no failures.
       a backup from Classes when class is over, check the file is in your downloads folder, and
       answer "Yes, I have the file". The backup is only recorded once you answer.
 
+## Before class, presentations (about one minute)
+
+Presentations are kept in this browser, in either mode.
+
+- [ ] Open Presentations and check the class named at the top is the one you mean to use.
+- [ ] The line under the class says "Today is" with the right date.
+- [ ] Open the draw. You should be on the Run view, which says "This view shows only names you
+      have revealed." Mirror that view, and no other. The Record is teacher only: it shows the
+      whole order.
+- [ ] Mark anyone absent with "Absent today, and other students", then close the list again.
+- [ ] "Reveal next presenter", then "Done". After each press the green line should say "Saved."
+      If it says "NOT SAVED", nothing was changed: read the reason on the same line.
+- [ ] If a banner says the presentation history is filling up, you can keep working. When it is
+      full, "Continue in a new class" keeps every order and record.
+- [ ] A backup made while a draw is unfinished contains the order. Keep that file private.
+
 ## Before class, Connected Mode (about two minutes)
 
 - [ ] The page says "Connected Mode" and the top right says "Backend: connected".
@@ -49,7 +65,7 @@ Both must finish with no failures.
 ## After a frontend deploy
 
 - [ ] The checks under "Before class, Local Mode" pass on the deployed site.
-- [ ] `/spin`, `/classes` and `/admin` each open directly and survive a refresh.
+- [ ] `/spin`, `/classes`, `/present` and `/admin` each open directly and survive a refresh.
 - [ ] A first visit in a private window starts in Local Mode with nothing configured.
 
 ## If something is wrong
@@ -63,4 +79,9 @@ Both must finish with no failures.
 - "Backend: error": read the line under it. A rejected token means the token in the app does
   not match `API_TOKEN` in the Apps Script project.
 - "No spin was made": the rules left nothing legal to pick. The message says which rule.
+- Presentations says "NOT SAVED": nothing was changed. If the reason is that the class changed
+  in another tab, the page is already showing the current state; press again if you still want to.
+- Presentations says the record "does not check out": nothing can be changed in that class's
+  presentations until it is restored from Recovery on the Classes page, or from a backup file.
+  The wheel is not affected.
 - Prefer rolling back to the previous version over fixing things during class.

@@ -121,7 +121,7 @@ Use this AGENTS.md as the repo-local implementation contract and workflow guide.
 Updated 2026-11-24 to match the repository after the consolidation of the
 ringwheel-classroom-spinner prototype (see docs/CONSOLIDATION.md) and the
 addition of Local Mode (see docs/LOCAL_MODE.md). Updated 2026-11-25 for Presentation Draw
-logic and storage (PR 10a: no screens yet).
+logic and storage (PR 10a) and 2026-11-30 for its teacher console (PR 10b-2).
 
 text
 ringwheel/
@@ -134,7 +134,8 @@ ringwheel/
       local/              # Local Mode: schema, IndexedDB store, backup, CSV. NO network.
     presentation/         # Presentation Draw logic: pure functions only. NO network, storage or clock.
     components/           # RingWheel, ResultPanel, SessionSpins, StorageBadge, ...
-    pages/                # SpinPage, ClassesPage, AdminPage
+      present/            # The Presentations console: views, the save hook, the checked view model
+    pages/                # SpinPage, ClassesPage, AdminPage, PresentPage
     services/audio.ts     # Sound effects
     utils/
       spin-engine.ts      # The ONLY place a spin is decided (sensitive core)
@@ -184,7 +185,7 @@ There is no .env file and no build-time configuration. Do not add a VITE_ variab
 
 Changing the shape of local data: version numbers describe what a record holds, not which build wrote it. A class or backup with no presentation data must stay byte-identical to what the pre-feature build writes (schema 1, format 1). Prefer an optional field on the class record; do not add an object store or raise DB_VERSION without a rollback plan, because an older site cannot open a newer database (see "Changing the schema later" in docs/LOCAL_MODE.md).
 
-Presentation Draw (logic and storage in place, screens not yet built; see "Presentation Draw storage" in docs/LOCAL_MODE.md):
+Presentation Draw (logic, storage and the teacher console at /present; the student display is not built yet; see "Presentation Draw storage" and "The teacher console" in docs/LOCAL_MODE.md):
 
 - It is separate from the Ecology wheel. It must not change src/utils/spin-engine.ts, the student queue, or the "In queue" checkbox. It reuses the engine's seeded shuffle and nothing else.
 - src/presentation/ is pure. No fetch, no storage, no new Date(), no Math.random. Every input is passed in. A hygiene test enforces this.
@@ -201,7 +202,13 @@ Presentation Draw (logic and storage in place, screens not yet built; see "Prese
 - Backups: a file too large to restore is never handed over. When no complete, restorable backup of a class is available, say so in those words. Never call a CSV export a backup, a partial backup or an alternative to one.
 - Words for presentation screens come from src/presentation/describe.ts, so the record, the buttons and the status lines agree. It prints only names the caller passes in.
 - Projector safety: only the default Run view may be described as fit for mirroring. Any screen that shows unrevealed names must carry the teacher-only warning and must never be called projector-safe.
-- Until the teacher console exists, no page may change presentation data. The Classes page may only read (restoreImpact) and use backup wording. tests/repo/presentation-hygiene.test.ts lists exactly what is allowed.
+- Only the teacher console (src/pages/PresentPage.tsx and src/components/present/) may change presentation data, and only by calling a service in src/data/local/presentations.ts. No screen calls updatePresentation or continuePresentation itself. The Classes page may only read (restoreImpact) and use backup wording. The wheel, the admin page and the shared components import nothing from it. tests/repo/presentation-hygiene.test.ts enforces all of this.
+- Every press in the console goes through useConsole().press. It carries the token of the class as the page was showing it, shows "Saved." only after storage accepted the write, and on a refusal re-reads and shows the current state. It never repeats a press. Do not add a retry, an optimistic update, or a second way to write.
+- The Run view is the only view fit for mirroring. What it shows comes from runView() in src/components/present/view.ts, which names only presenters who have been revealed and gives a placeholder for everyone else (the Undo label included). Passed-over students are counts and reasons, never names. Do not show a name in the Run view that did not come through revealedNames(). The alphabetical list of students is closed until the teacher opens it.
+- The record shows the whole order. It opens on the teacher-only warning and a button, and renders nothing else until the teacher asks. Keep it that way.
+- The address holds a draw id and a view name only. Never put a student's name, a class name or a title in the address, the tab title or the console log.
+- The console is local only in both modes: no fetch, no backend client, no storage of its own.
+- A stored record that does not check out makes the whole class's presentations read-only (the write gate checks the whole record). The page says so at class level and points to Recovery or a backup. It must never try to repair the record.
 
 Anything that deletes or replaces a local class goes through WorkspaceStore.replaceClasses (or clearAll with the classes the page showed), with the fingerprint of what the teacher was looking at. Do not add a path that reads a class in one step and removes it in another: a spin logged from a second tab in between would be lost (see "Destructive actions and other tabs" in docs/LOCAL_MODE.md).
 
