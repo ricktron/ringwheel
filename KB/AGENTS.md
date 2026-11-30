@@ -185,7 +185,7 @@ There is no .env file and no build-time configuration. Do not add a VITE_ variab
 
 Changing the shape of local data: version numbers describe what a record holds, not which build wrote it. A class or backup with no presentation data must stay byte-identical to what the pre-feature build writes (schema 1, format 1). Prefer an optional field on the class record; do not add an object store or raise DB_VERSION without a rollback plan, because an older site cannot open a newer database (see "Changing the schema later" in docs/LOCAL_MODE.md).
 
-Presentation Draw (logic, storage and the teacher console at /present; the student display is not built yet; see "Presentation Draw storage" and "The teacher console" in docs/LOCAL_MODE.md):
+Presentation Draw (logic, storage, the teacher console at /present and the student display at /present/display; see "Presentation Draw storage", "The teacher console" and "The student display" in docs/LOCAL_MODE.md):
 
 - It is separate from the Ecology wheel. It must not change src/utils/spin-engine.ts, the student queue, or the "In queue" checkbox. It reuses the engine's seeded shuffle and nothing else.
 - src/presentation/ is pure. No fetch, no storage, no new Date(), no Math.random. Every input is passed in. A hygiene test enforces this.
@@ -212,6 +212,11 @@ Presentation Draw (logic, storage and the teacher console at /present; the stude
 - The record shows the whole order. It opens on the teacher-only warning and a button, and renders nothing else until the teacher asks. Keep it that way.
 - The address holds a draw id and a view name only. Never put a student's name, a class name or a title in the address, the tab title or the console log.
 - The console is local only in both modes: no fetch, no backend client, no storage of its own.
+- The student display (/present/display) only reads. It is routed outside DataRoot and reads through openReadOnly (src/data/local/display-reader.ts), which never creates, upgrades or writes the database. Do not give it a store, useData, or any write. It names a presenter only when the stored record validates and that presenter has been revealed, as written on the roster.
+- A cross-window notice (src/components/present/sync.ts) carries nothing but "changed". The display reacts by reading storage again; it never takes state from a notice. Keep it that way, and keep BroadcastChannel in sync.ts only.
+- Keyboard shortcuts are off whenever the Run view opens and are never stored. They ignore keys while a field or dialog has focus, held keys and modifier keys, and go through press() like the buttons.
+- Peek renders nothing until held and closes on release, blur, hidden tab and after 10 seconds. Do not keep its contents in the page when closed.
+- The record CSV is a classroom record, not a backup. Write it with toCsv (formula protection) and never call it a backup.
 - A stored record that does not check out makes the whole class's presentations read-only (the write gate checks the whole record). The page says so at class level and points to Recovery or a backup. It must never try to repair the record.
 
 Anything that deletes or replaces a local class goes through WorkspaceStore.replaceClasses (or clearAll with the classes the page showed), with the fingerprint of what the teacher was looking at. Do not add a path that reads a class in one step and removes it in another: a spin logged from a second tab in between would be lost (see "Destructive actions and other tabs" in docs/LOCAL_MODE.md).

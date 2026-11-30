@@ -40,6 +40,12 @@ Presentations are kept in this browser, in either mode.
 - [ ] If a banner says the presentation history is filling up, you can keep working. When it is
       full, "Continue in a new class" keeps every order and record.
 - [ ] A backup made while a draw is unfinished contains the order. Keep that file private.
+- [ ] Using a projector window: on the Run view press "Open the student display", drag that window
+      to the projector and make it full screen. It should say "Presentations will begin shortly"
+      or show the presenter. Reveal on the console and check the display changes within a few
+      seconds. Mirror only the display window or the Run view, never the Record or Peek.
+- [ ] Keyboard shortcuts start off. Turn them on with the switch only if you want them, and only
+      after any typing is done.
 
 ## Before class, Connected Mode (about two minutes)
 
@@ -65,7 +71,7 @@ Presentations are kept in this browser, in either mode.
 ## After a frontend deploy
 
 - [ ] The checks under "Before class, Local Mode" pass on the deployed site.
-- [ ] `/spin`, `/classes`, `/present` and `/admin` each open directly and survive a refresh.
+- [ ] `/spin`, `/classes`, `/present`, `/present/display` and `/admin` each open directly and survive a refresh.
 - [ ] A first visit in a private window starts in Local Mode with nothing configured.
 
 ## If something is wrong
