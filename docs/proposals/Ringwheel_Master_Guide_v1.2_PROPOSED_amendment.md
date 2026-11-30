@@ -1,5 +1,7 @@
 # Ringwheel Master Guide: proposed v1.2 amendment
 
+> **Applied on 2026-11-30. Historical record only, not guidance.** The owner approved sections A to J with two corrections: Section 3.3 also records PR #17 (the CSV formula guard), and the Section 5.6 CSV note uses the owner's wording, which does not claim to prevent every spreadsheet formula. The canonical text is `KB/Ringwheel_Master_Guide_v1.md`, version 1.2. Everything below this note is the proposal as it stood before approval, kept unchanged.
+
 **Status: PROPOSAL for owner review. Not applied.** `KB/Ringwheel_Master_Guide_v1.md` in the repository is still v1.1 and has not been edited. Nothing here takes effect until the owner approves it, in whole or in part.
 
 Prepared: Sunday 2026-11-29 (Central), with PR 10b-3 (ricktron/ringwheel#16).
