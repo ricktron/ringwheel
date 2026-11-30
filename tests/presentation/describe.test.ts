@@ -181,7 +181,7 @@ describe('projector wording', () => {
       if (PRESENT_SCREENS[screen].audience === 'teacher') expect(screenNotice(screen), screen).not.toMatch(/safe|projector-ready|can be shown/i);
     }
     expect(screenNotice('run')).toBe(MIRROR_NOTE);
-    expect(MIRROR_NOTE).toBe('This view shows only names you have revealed.');
+    expect(MIRROR_NOTE).toBe('This view shows only names you have revealed, except while you hold Peek.');
     expect(screenNotice('home')).toMatch(/Switch to the Run view before mirroring/);
     expect(screenNotice('display')).toBe('');
   });

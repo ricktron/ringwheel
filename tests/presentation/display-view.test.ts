@@ -107,6 +107,19 @@ describe('the student display names only presenters the class has been shown', (
     expect(displayScreen(classWith(reseeded), 'd1')).toMatchObject({ kind: 'message', reason: 'damaged' });
   });
 
+  it('shows nothing, and does not fail, when the class around a valid presentation record is damaged', () => {
+    let draw = drawnDraw(4);
+    draw = runActions(draw, [{ type: 'reveal', entry: draw.sequence[0] }]);
+    for (const students of [null, undefined, {}, 'x', [null], [{ id: 7 }], 42]) {
+      const broken = { ...classWith(draw), students } as unknown as Workspace;
+      const screen = displayScreen(broken, 'd1');
+      expect(screen, JSON.stringify(students)).toEqual({ kind: 'message', reason: 'damaged', text: DISPLAY_TEXT.damaged });
+    }
+    // A roster entry with no usable name never puts anything but the name at the draw on screen.
+    const odd = { ...classWith(draw), students: [{ id: draw.entries[draw.sequence[0]].studentId, name: 5 }] } as unknown as Workspace;
+    expect(displayScreen(odd, 'd1')).toEqual({ kind: 'message', reason: 'damaged', text: DISPLAY_TEXT.damaged });
+  });
+
   it('says it is not connected for a missing class, a class with no presentations, or a draw that is not there', () => {
     expect(displayScreen(null, 'd1')).toEqual({ kind: 'message', reason: 'not_connected', text: DISPLAY_TEXT.notConnected });
     expect(displayScreen({ ...classWith(), presentation: undefined }, 'd1')).toMatchObject({ reason: 'not_connected' });
@@ -187,8 +200,10 @@ describe('the record export', () => {
     ];
     const draw = drawOrder(newDraft('d1', '=1+1', T0), { roster: risky, inactive: [], seed: SEED, at: T0 });
     const csv = toCsv(recordRows(draw, risky));
-    const cells = csv.trim().split('\r\n').slice(1).flatMap((line) => line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) ?? []);
-    for (const cell of cells) expect(cell.replace(/^"/, '')).not.toMatch(/^[=+@-][^0-9]/);
+    const cells = csv.trim().split('\r\n').slice(1).flatMap((line) => (line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) ?? []).map((cell) => cell.replace(/,$/, '').replace(/^"/, '')));
+    // Every cell that starts with a formula character is a plain number, or has been prefixed so it cannot run.
+    for (const cell of cells) if (/^[=+@-]/.test(cell)) expect(cell, cell).toMatch(/^[+-]?\d+(\.\d+)?$/);
+    expect(cells.filter((cell) => cell.startsWith("'")).length).toBeGreaterThanOrEqual(5);
     expect(csv).toContain("'=1+1");
     expect(csv).toContain(`"'=HYPERLINK(""http://x.invalid"")"`);
     expect(csv).toContain("'+SUM(1,2)".replace(/(.*)/, '"$1"'));

@@ -41,10 +41,20 @@ function revealed(draw: PresentationDraw, status: 'presenting' | 'on_deck', rost
   return roster.find((student) => student.id === entry.studentId)?.name ?? entry.nameAtDraw;
 }
 
+/** The roster as stored, only if every student in it has a text id and a text name. */
+function rosterOf(workspace: Workspace): Workspace['students'] | null {
+  const students: unknown = workspace.students;
+  if (!Array.isArray(students)) return null;
+  const ok = students.every((student) => typeof student === 'object' && student !== null && typeof student.id === 'string' && typeof student.name === 'string');
+  return ok ? (students as Workspace['students']) : null;
+}
+
 export function displayScreen(workspace: Workspace | null, drawId: string): DisplayScreen {
   if (!workspace || !workspace.presentation) return message('not_connected');
   const checked = validatePresentation(workspace.presentation);
-  if (!checked.ok) return message('damaged');
+  // The names on screen come from the roster too, so a roster that is not readable is damage as well.
+  const students = rosterOf(workspace);
+  if (!checked.ok || !students) return message('damaged');
   const draw = checked.value.draws.find((candidate) => candidate.id === drawId);
   if (!draw) return message('not_connected');
 
@@ -52,11 +62,11 @@ export function displayScreen(workspace: Workspace | null, drawId: string): Disp
   if (draw.status === 'draft' || !draw.order) return { ...base, state: 'not_started', waiting: DISPLAY_TEXT.begin, progress: '' };
   if (draw.status === 'archived') return { ...base, state: 'paused', waiting: DISPLAY_TEXT.paused, progress: '' };
 
-  const view = publicView(draw, workspace.students);
+  const view = publicView(draw, students);
   // Belt and braces: publicView names only presenting and on-deck entries, which replay marks as revealed.
   // The display checks it again here, so no state it is handed can put an unrevealed name on screen.
-  const presenting = revealed(draw, 'presenting', workspace.students);
-  const onDeck = revealed(draw, 'on_deck', workspace.students);
+  const presenting = revealed(draw, 'presenting', students);
+  const onDeck = revealed(draw, 'on_deck', students);
   const state = view.state === 'presenting' && !presenting ? 'between' : view.state;
   const waiting = state === 'presenting' ? null : state === 'finished' ? DISPLAY_TEXT.finished : state === 'between' ? DISPLAY_TEXT.between : DISPLAY_TEXT.begin;
   return { ...base, state, presenting: state === 'presenting' ? presenting : null, onDeck, waiting, progress: displayProgress(view.done, view.total, state === 'presenting') };

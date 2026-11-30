@@ -677,7 +677,8 @@ instead of a blank page.
 - **Show next on deck.** One press, like Reveal. It shows the next available presenter as on
   deck, on the console and on the student display. Only one presenter can be on deck. The Run
   view holds the presenter's place in the draw, never the name, until they are on deck.
-- **Peek (hold).** Teacher only. While the button is held (mouse, touch, Space or Enter) it
+- **Peek (hold).** Teacher only, and the one exception to "the Run view shows only revealed
+  names": the Run view's own note says so ("except while you hold Peek"). While the button is held (mouse, touch, Space or Enter) it
   shows the next five presenters in the working order, with any reason they would be passed over
   today, under `TEACHER_ONLY_WARNING` and "Do not use Peek while this screen is mirrored to the
   projector." Nothing of it is on the page until it is held. It goes away on release (anywhere),
@@ -764,14 +765,15 @@ not reopened.
 | No class or draw in the address, the class or draw is not here, or the browser has no classes | "This display is not showing a presentation. Open it from the Run view on the Presentations page." | None |
 | Storage cannot be read right now | "The display cannot read the presentation right now. It will try again." | None, not even the last one shown |
 | The stored record does not check out | "The presentation record could not be read. Nothing is shown." | None |
-| The browser has no IndexedDB | "This display cannot read this browser's storage. Mirror the Run view instead: it shows only names you have revealed." | None |
+| The browser has no IndexedDB | "This display cannot read this browser's storage. Mirror the Run view instead, and do not hold Peek while it is mirrored." | None |
 
 It never says anything about saving: it saves nothing.
 
 ### Limits
 
 - A console in a browser that keeps data in memory only (a private window that refused storage)
-  cannot be seen by a separate display window. Mirror the Run view instead.
+  cannot be seen by a separate display window. Mirror the Run view instead, and do not hold Peek
+  while it is mirrored: Peek is the one part of the Run view that shows the hidden order.
 - The display and the console must be in the same browser profile on the same computer. Nothing
   is sent between computers.
 - Hidden from the projector is not locked: anyone who can use this browser can open the record.

@@ -68,7 +68,7 @@ export const HIDDEN_NOT_LOCKED = "Hidden from the projector, not locked. Anyone 
 export const BACKUP_CONTAINS_ORDER = 'A backup of a class with an unfinished draw contains the order.';
 
 /** For the one teacher view that is meant to be mirrored. */
-export const MIRROR_NOTE = 'This view shows only names you have revealed.';
+export const MIRROR_NOTE = 'This view shows only names you have revealed, except while you hold Peek.';
 
 /** For any screen that shows names that have not been revealed. */
 export const TEACHER_ONLY_WARNING = 'Teacher only. This screen shows names that have not been revealed. Do not show it on the projector.';
@@ -416,7 +416,7 @@ export const DISPLAY_TEXT = {
   finished: 'All presentations are complete',
   paused: 'Presentations are paused',
   notConnected: 'This display is not showing a presentation. Open it from the Run view on the Presentations page.',
-  noStorage: "This display cannot read this browser's storage. Mirror the Run view instead: it shows only names you have revealed.",
+  noStorage: "This display cannot read this browser's storage. Mirror the Run view instead, and do not hold Peek while it is mirrored.",
   unreadable: 'The display cannot read the presentation right now. It will try again.',
   damaged: 'The presentation record could not be read. Nothing is shown.',
 } as const;

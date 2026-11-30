@@ -60,7 +60,12 @@ export const PresentDisplayPage = () => {
       }
       if (!store.current) {
         try {
-          store.current = await openReadOnly(indexedDB);
+          store.current = await openReadOnly(indexedDB, undefined, () => {
+            // The database is being deleted or upgraded elsewhere. Let go, and look again now.
+            store.current = null;
+            setScreen(message('unreadable'));
+            void look();
+          });
         } catch (err) {
           setScreen(message(err instanceof NoClassesHereError ? 'not_connected' : 'unreadable'));
           return;
@@ -91,7 +96,14 @@ export const PresentDisplayPage = () => {
         following.current = id;
         setParams({ class: id, draw: drawId }, { replace: true });
       }
-      setScreen(displayScreen(workspace, drawId));
+      let next: DisplayScreen;
+      try {
+        next = displayScreen(workspace, drawId);
+      } catch {
+        // Whatever went wrong, the old screen must not stay up as if it were current.
+        next = message('damaged');
+      }
+      setScreen(next);
     } finally {
       busy.current = false;
       if (again.current) {

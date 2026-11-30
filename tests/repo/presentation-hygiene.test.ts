@@ -243,8 +243,10 @@ describe('the Presentation Draw screens', () => {
     // What it names on screen comes only from the checked view model.
     expect(namesFrom('src/components/present/displayView.ts', /(^|\/)presentation\/public-view$/)).toEqual(['publicView']);
     expect(namesFrom('src/components/present/displayView.ts', /(^|\/)presentation\/validate$/)).toEqual(['validatePresentation']);
-    // The address: a class id and a draw id, nothing else.
+    // The address: a class id and a draw id, nothing else, set in exactly one place.
+    expect([...code(page).matchAll(/\bsetParams\(/g)].length).toBe(1);
     expect([...code(page).matchAll(/setParams\(\{([^}]*)\}/g)].map((match) => match[1].replace(/\s/g, ''))).toEqual(['class:id,draw:drawId']);
+    expect(code(page)).not.toMatch(/URLSearchParams|history\.|location\.(href|search|assign|replace)/);
 
     const reader = code('src/data/local/display-reader.ts');
     expect(reader).not.toMatch(/readwrite|versionchange'|\.put\(|\.add\(|\.delete\(|\.clear\(|createObjectStore|deleteDatabase|createIndex/);
@@ -270,7 +272,22 @@ describe('the Presentation Draw screens', () => {
   it('keyboard shortcuts are off on every page load and are never remembered', () => {
     const run = code('src/components/present/RunConsole.tsx');
     expect(run).toMatch(/const \[keys, setKeys\] = useState\(false\);/);
-    expect(code('src/components/present/shortcuts.ts')).toMatch(/event\.repeat/);
+    expect(run).not.toMatch(/setKeys\(true\)/);
+    // Held keys, modifier keys, fields and dialogs all return "no shortcut" before any key is looked at.
+    const keys = code('src/components/present/shortcuts.ts');
+    expect(keys).toMatch(/if \(event\.repeat \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return null;\s*if \(busyElsewhere\(event\.target, doc\)\) return null;/);
+  });
+
+  it('on the Run view, only Peek can name a presenter who has not been revealed, and only while it is held', () => {
+    // The Run view itself never asks for every name; its children are checked too.
+    const children = importsOf('src/components/present/RunConsole.tsx').filter((from) => /^\.\/[A-Z]/.test(from)).map((from) => `src/components/present/${from.slice(2)}.tsx`);
+    const naming = children.filter((file) => /\b(allNames|peekRows|recordRows)\b/.test(code(file)));
+    expect(naming).toEqual(['src/components/present/Peek.tsx']);
+    const peek = code('src/components/present/Peek.tsx');
+    // The names are computed only inside the branch that renders while held.
+    expect(peek.match(/\bpeekRows\(/g)?.length).toBe(1);
+    expect(peek.indexOf('{shown && (')).toBeGreaterThan(0);
+    expect(peek.indexOf('peekRows(')).toBeGreaterThan(peek.indexOf('{shown && ('));
   });
 
   it('the wheel and the Classes page gain one link each and nothing else from this feature', () => {

@@ -82,6 +82,51 @@ export async function runDisplayChecks({ browser, app, step, shot, unnamedContro
     await empty.close();
   });
 
+  // =========================================================================
+  await step('A22: when another tab deletes the browser database while the display shows a name, the display takes the name down at once and does not bring the database back', async () => {
+    const gone = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    watch(gone);
+    const c = await gone.newPage();
+    await c.goto(`${app.url}/classes`);
+    await c.getByTestId('class-list').waitFor();
+    await c.evaluate(PLANT_CLASS, { id: 'wipe', name: 'Wipe test', students: STUDENTS.slice(0, 3) });
+    await c.goto(`${app.url}/present`);
+    await c.locator('[data-testid="present-page"][data-loading="false"]').waitFor();
+    await c.getByTestId('present-class').selectOption({ label: 'Wipe test' });
+    await c.getByTestId('new-draw-title').fill('Wipe talks');
+    await c.getByTestId('new-draw').click();
+    await c.getByTestId('setup-view').waitFor();
+    await c.getByTestId('draw-the-order').click();
+    await c.getByTestId('confirm-yes').click();
+    await c.getByTestId('run-view').waitFor();
+    await c.locator('[data-testid="reveal"]:enabled').waitFor();
+    await c.getByTestId('reveal').click();
+    await c.getByTestId('presenting-name').waitFor();
+    const href = await c.getByTestId('open-display').getAttribute('href');
+    const v = await gone.newPage();
+    await v.goto(`${app.url}${href}`);
+    await v.getByTestId('display-name').waitFor();
+    // Another tab clears the site's data: the database is deleted.
+    await c.goto(`${app.url}/present/display`);
+    const deleted = await c.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.deleteDatabase('ringwheel');
+          req.onsuccess = () => resolve('deleted');
+          req.onerror = () => resolve('error');
+          req.onblocked = () => resolve('blocked');
+        })
+    );
+    assert.equal(deleted, 'deleted');
+    // Well inside the 3 second timer: the display reacted to losing the database, not to its timer.
+    await v.waitForFunction(() => !document.querySelector('[data-testid="display-name"]'), null, { timeout: 1500 });
+    await v.locator('[data-testid="display-message"][data-reason="not_connected"]').waitFor({ timeout: 5000 });
+    for (const name of STUDENTS) assert.ok(!(await everything(v)).includes(name));
+    await v.waitForTimeout(3500);
+    assert.deepEqual(await v.evaluate(async () => (await indexedDB.databases()).map((db) => db.name)), [], 'the display brought the database back');
+    await gone.close();
+  });
+
   // The main profile: a console tab and a display tab, as a teacher with a projector has.
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', acceptDownloads: true, timezoneId: 'America/Chicago', locale: 'en-US' });
   await context.clock.setFixedTime(new Date(DAY1));
@@ -204,6 +249,10 @@ export async function runDisplayChecks({ browser, app, step, shot, unnamedContro
       await t.waitForTimeout(600);
       await act();
       await displayShows(expected);
+      // Some presses do not change what the display shows (an absence, a second on-deck name). Make it read
+      // storage again and settle, so the check below is of the display after the press, not before it.
+      await d.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await d.waitForTimeout(400);
       await displayHidesUnrevealed(P, drawId, `after ${what}`);
       if (what === 'on deck') {
         assert.equal((await d.getByTestId('display-ondeck').innerText()).trim(), `On deck: ${nameOf(c)}`);
@@ -266,6 +315,16 @@ export async function runDisplayChecks({ browser, app, step, shot, unnamedContro
     });
     await shaky.goto(`${app.url}/present/display?class=${P}&draw=${drawId}`);
     await shaky.getByTestId('display-name').waitFor();
+    // A damaged roster around a valid presentation record: the name it was showing is taken down.
+    const good = await classOf(P);
+    await t.evaluate(RAW_PUT, { ...good, students: null });
+    await shaky.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await shaky.locator('[data-testid="display-message"][data-reason="damaged"]').waitFor({ timeout: 5000 });
+    for (const name of STUDENTS) assert.ok(!(await everything(shaky)).includes(name), `"${name}" stayed on the display with a damaged roster`);
+    await t.evaluate(RAW_PUT, good);
+    await shaky.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await shaky.getByTestId('display-name').waitFor({ timeout: 5000 });
+
     // Reading starts failing.
     await t.evaluate(() => localStorage.setItem('e2e.displayReadFails', '1'));
     await shaky.evaluate(() => window.dispatchEvent(new Event('focus')));

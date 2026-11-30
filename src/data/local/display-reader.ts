@@ -34,8 +34,11 @@ const request = <T>(req: IDBRequest<T>): Promise<T> =>
     req.onerror = () => reject(req.error ?? new Error('The browser could not read its storage.'));
   });
 
-/** Open the existing database for reading. Never creates, upgrades or writes it. */
-export function openReadOnly(factory: IDBFactory, name = DB_NAME): Promise<ReadOnlyStore> {
+/**
+ * Open the existing database for reading. Never creates, upgrades or writes it.
+ * `onLost` is called if another tab deletes or upgrades the database while it is open.
+ */
+export function openReadOnly(factory: IDBFactory, name = DB_NAME, onLost?: () => void): Promise<ReadOnlyStore> {
   return new Promise((resolve, reject) => {
     let req: IDBOpenDBRequest;
     try {
@@ -59,8 +62,11 @@ export function openReadOnly(factory: IDBFactory, name = DB_NAME): Promise<ReadO
     req.onblocked = () => reject(new Error('Another RingWheel tab is changing the browser storage. Try again in a moment.'));
     req.onsuccess = () => {
       const db = req.result;
-      // Let go at once if another tab needs to upgrade the database.
-      db.onversionchange = () => db.close();
+      // Let go at once if another tab needs to delete or upgrade the database, and say so.
+      db.onversionchange = () => {
+        db.close();
+        onLost?.();
+      };
       if (!db.objectStoreNames.contains('workspaces')) {
         db.close();
         reject(new NoClassesHereError());
