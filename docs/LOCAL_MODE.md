@@ -572,9 +572,15 @@ wheel and the Classes page use.
   only if the class has seen them; otherwise it says "a presenter who has not been revealed".
   Students passed over at a reveal are shown as counts and reasons ("2 presenters ahead of them
   will be passed over: 1 absent today, 1 held to a later meeting"). Their names are in the record.
+- **Names on the Run view are the names as written on the roster.** Two students with the same
+  name are told apart by email on the teacher's screens, and by a number in the Run view's list.
+  An email address never appears on the Run view.
 - **The list of students** in the Run view (for "Absent today", Defer and Skip of someone who is
   not presenting) is closed until the teacher opens it. It is alphabetical and carries no place
   in the order.
+- **A question left open is about the class as it was.** If the page re-reads the class while a
+  Defer or Skip dialog is open (another tab acted, or redrew the order), the dialog is dropped.
+  It is never applied to whoever now sits at that place in the order.
 - **Record.** It opens on `TEACHER_ONLY_WARNING` and a button. Nothing from the order is on the
   page until the teacher presses "Show the record on this screen".
 - **Other views** carry `TEACHER_SCREEN_NOTE`. None is described as fit for the projector.
@@ -584,12 +590,20 @@ wheel and the Classes page use.
 
 ### Presses
 
-Every press goes through `useConsole().press` and one service call.
+Every press goes through `useConsole().press` and one service call. Only a failure of the
+write itself is reported as "NOT SAVED. Nothing was changed". What happens after storage has
+accepted a write (reading the class back, refreshing the class list) can never turn "Saved."
+into "NOT SAVED". And nothing can be pressed against a class the page has not read from
+storage: a failed read locks the page until a read succeeds.
 
 | What happens | What the teacher sees |
 | --- | --- |
-| A write is in flight | "Saving…". The buttons are off, so a double-click presses once |
+| A write is in flight | "Saving…". The buttons are off |
+| Just after any press | The buttons stay off for half a second (`PRESS_SETTLE_MS`). Many buttons re-arm with a different action (Undo names the next thing to undo, Archive becomes Restore), and the second click of a double-click must not land on it |
 | Storage accepted it | "Saved." Never before |
+| Storage accepted it, and then the page could not read the class back | "Saved. ... The page could not read this class back from browser storage afterwards, so what is shown below may be out of date." Never "NOT SAVED". The page locks, says the class could not be read, and offers "Read this class again" |
+| Storage accepted it, and the class is then gone | "Saved." and "This class is no longer in this browser." |
+| The class could not be read as the page opened | Nothing of the class is shown and nothing can be pressed. "This class could not be read from browser storage (reason)." with "Read this class again" |
 | The class changed in another tab | "NOT SAVED. Nothing was changed. This class changed in another tab or window. Showing the current state." The page re-reads. It never presses again by itself |
 | The press no longer fits (for example, that presenter is not presenting now) | "NOT SAVED. Nothing was changed." and the service's reason |
 | The class is full or nearly full | "NOT SAVED. Nothing was changed." and the capacity reason, with "Continue in a new class" beside the capacity line |
@@ -634,6 +648,11 @@ previewed and undone on its own. ("Add several dates" is for drafts.)
   too full to be reopened here." The rule itself is in storage (`checkCapacity`, rule 4); the
   panel only reports what `continuationStatus` found.
 
+  The panel asks storage again whenever the page reads or writes the class, which includes
+  coming back to the tab, because another tab may have deleted or restored the other class.
+  "Create it again" reports what the service did: if the class turned out to be there already,
+  the page says nothing needed to be created, not that it created it.
+
 ### A record that does not check out
 
 On opening a class the page runs `validatePresentation` on the stored record. If it fails, a
@@ -641,8 +660,10 @@ class-level banner says what is wrong, that nothing was changed, that nothing in
 presentations can be changed until the record is restored, how to restore it (Recovery, or a
 backup file), and that the wheel, roster and spins are not affected. Every control that would
 write is off. A damaged draw opens on its record only, where "Verify the order" reports whether
-the stored order still matches its seed. The page never repairs or rewrites the record. A view
-that still cannot be drawn is replaced by a plain message instead of a blank page.
+the stored order still matches its seed. The page never repairs or rewrites the record. The
+capacity line and the continuation panel are not shown for such a class, because nothing in the
+record can be relied on. A view that still cannot be drawn is replaced by a plain message
+instead of a blank page.
 
 ### Not in this release
 
@@ -656,7 +677,7 @@ in the Run view (it was revealed), but there is no button for it here.
 | --- | --- |
 | `tests/presentation/console-view.test.ts` | The view model: 6,000 random actions with no unrevealed name in the Run view, Undo placeholders, next-line counts, the alphabetical list, dates, schedule counts, refusal wording |
 | `tests/repo/presentation-hygiene.test.ts` | Who may import presentation code, no direct store writes from a screen, local only, ids-only addresses, only Run is fit for mirroring, the record's warning comes first, exactly one route |
-| `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students |
+| `e2e/present.mjs` (run by `npm run test:e2e`) | Acceptance tests A5 to A20 and A28 in real Chromium on the app's own IndexedDB, with a fixed clock and invented students. Also failure injection around a write (F1: write fails, read-back fails, class gone) and around the first read (F2), and the review cases: a timed double-click, two students with one name and emails, a dialog left open across a redraw, a damaged class-level field |
 | `e2e/smoke.mjs`, hosted build part | A26: the console under the production security policy, no violation and no request off the site |
 
 ## Interfaces reserved for later work
