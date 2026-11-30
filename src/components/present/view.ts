@@ -382,8 +382,8 @@ export const RECORD_CSV_HEADER = ['Draw', 'Place drawn', 'Presenter', 'Added lat
 /**
  * One row per presenter, in the order that was drawn, then anyone added
  * later. Rows only: the page writes them with the shared CSV writer, which
- * prefixes cells that start with a formula character (its known gaps are
- * described in docs/LOCAL_MODE.md).
+ * prefixes cells a spreadsheet might run as a formula (see needsFormulaPrefix
+ * in src/data/local/csv.ts and "Privacy" in docs/LOCAL_MODE.md).
  */
 export function recordRows(draw: PresentationDraw, roster: RosterStudent[]): string[][] {
   if (!draw.order) return [RECORD_CSV_HEADER];
