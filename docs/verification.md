@@ -97,16 +97,26 @@ anything typed here stays at this preview's address and is not part of any real 
 - [ ] Delete the class, then "Put it back": the draw is still there, at the same presenter.
 - [ ] In a second browser profile (or another browser), signed in: the class is not there.
       Restore the backup: it appears, at the same presenter.
-- [ ] Browser developer tools, Network: every request goes to the preview's own address.
+- [ ] Browser developer tools, Network: every request **RingWheel itself** makes (the page, its
+      scripts and styles) goes to the preview's own address, and none goes to any other site.
+      Vercel's sign-in is separate: while signing in, the browser is sent to `vercel.com` and back,
+      and Vercel may set its own cookie. Those requests are Vercel's, not the app's, and are
+      expected on a protected deployment. Check RingWheel's requests after sign-in.
 
-These were automated against the real staging preview on 2026-11-30 (VERCEL.md, record S1).
-Repeat them for any new release candidate. The automated run does not replace the
-owner-performed checks below.
+These were automated against the real staging preview on 2026-11-30 (VERCEL.md, record S1). In
+that run the Vercel sign-in exchange happened before the pages were opened, so it is not counted
+among the pages' requests. Repeat these checks for any new release candidate. The automated run
+does not replace the owner checks below.
 
-## Owner-performed hardware checks (not automated)
+## Owner checks before production approval (on the protected staging URL; not automated)
 
-Nobody but the owner can do these: they need real equipment, the real school network and a real
-classroom. Synthetic students only. Record the date and the result.
+Release step 9 in `docs/VERCEL.md`. Nobody but the owner can do these: they need real
+equipment, the real school network and a real classroom. Run them on the **protected staging
+URL**: the production address may not exist yet. Synthetic students only. Record the date and
+the result of each. A check that was not done is recorded as not done, never as passed.
+
+Status on 2026-11-30: **none of these has been done.** The physical projector rehearsal is
+unverified.
 
 - [ ] **Two screens.** On the teacher computer, open the Run view. Press "Open the student
       display", move that window to the projector and make it full screen. Reveal on the
@@ -117,14 +127,14 @@ classroom. Synthetic students only. Record the date and the result.
       console screen: the projector does not change. If only mirroring is possible, mirror the
       Run view and confirm you never need to hold Peek during class.
 - [ ] **School computer and browser.** Use the browser and the computer you will teach with.
-      If production is behind Vercel sign-in (decision D-B in VERCEL.md), sign in on that
-      browser profile, close the browser, reopen it, and confirm RingWheel still opens without
-      signing in again. Note how long the sign-in lasts.
-- [ ] **School network.** On the school network (not a phone hotspot), the site loads, and
-      Vercel's sign-in page loads if it is needed. A school filter that blocks `vercel.com` or
-      `vercel.app` would stop the app.
-- [ ] **Backup and restore on the intended production address.** Back up a synthetic class, then
-      restore it in a second browser profile on the same address.
+      Sign in to Vercel on that browser profile, close the browser, reopen it, and confirm
+      RingWheel still opens without signing in again. Note how long the sign-in lasts. This
+      tells you what decision D-B (production behind sign-in or public) would mean in class.
+- [ ] **School network.** On the school network (not a phone hotspot), the staging site loads,
+      and Vercel's sign-in page loads. A school filter that blocks `vercel.com` or `vercel.app`
+      would stop the app.
+- [ ] **Backup and restore on the staging URL.** Back up a synthetic class, then restore it in a
+      second browser profile on the same staging URL.
 - [ ] **Sleep and wake.** Leave the console and display open, let the computer sleep, wake it:
       both still show the same state, and the next press says "Saved."
 
@@ -134,18 +144,33 @@ classroom. Synthetic students only. Record the date and the result.
 - [ ] `/spin`, `/classes`, `/present`, `/present/display` and `/admin` each open directly and survive a refresh.
 - [ ] A first visit in a private window starts in Local Mode with nothing configured.
 
-## After a production release
+## Release acceptance on the production address (a release gate)
 
-In addition to "After a frontend deploy":
+Release steps 13 and 14 in `docs/VERCEL.md`. The release is **not accepted**, and teachers are not
+told to use it, until every item passes. Synthetic students only; do not open real classes
+before acceptance. Items marked "owner" are owner-performed, not automated.
 
-- [ ] Every file of the deployment now serving the production address matches the release's
-      SHA-1 list. This matters most the first time a preview is promoted: whether promotion
-      rebuilds is not yet known (VERCEL.md, section 4).
+- [ ] The deployment serving the production address is the one uploaded with
+      `vercel deploy --prebuilt --prod` for this release. Its file list matches the release's
+      SHA-1 list.
+- [ ] Fetched from the production address itself, `index.html` and every file under `/assets/`
+      match the release's SHA-256 list. A promoted preview would be a new deployment built by
+      Vercel; it must pass this check too, as if untested (VERCEL.md, section 5).
 - [ ] Access matches decision D-B. In a private window, either Vercel's sign-in page appears
       (protected) or RingWheel appears (public).
-- [ ] "Before class, presentations" passes on the production address with a synthetic class.
-- [ ] The release is recorded in VERCEL.md, section 6: date, commit, deployment id, hashes,
-      checks, approval.
+- [ ] The response headers of the page equal those in `vercel.json`.
+- [ ] "After a frontend deploy" (above) passes on the production address.
+- [ ] "Before class, presentations" passes on the production address with a synthetic class,
+      including the student display in a second window.
+- [ ] Every request RingWheel itself makes goes to the production address (Vercel's sign-in
+      requests excepted, if D-B keeps sign-in).
+- [ ] **Owner:** the two-screen rehearsal, repeated on the production address.
+- [ ] **Owner:** the school computer, browser and network on the production address, with
+      sign-in as decided in D-B.
+- [ ] **Owner:** backup and restore of a synthetic class on the production address, into a
+      second browser profile.
+- [ ] The release and these results are recorded in VERCEL.md, section 6: date, commit,
+      deployment id, hashes, checks, approval.
 
 ## After a rollback
 

@@ -69,7 +69,7 @@ Deployments that existed on 2026-11-30:
   and every deployment requires Vercel sign-in.
 - Nothing deploys automatically. A deployment happens only when someone with access to the
   team runs the CLI or uses the dashboard. That includes promoting an existing preview, which
-  would replace the placeholder.
+  would create a new, Vercel-built production deployment and replace the placeholder.
 - If someone later connects the project to GitHub, Vercel would by default build `main` as
   production on every push. Do not connect it without deciding that first.
 - Data entered on a preview URL stays at that URL. Do not use a preview for real classes.
@@ -95,14 +95,15 @@ students' own devices never need access.
 | --- | --- |
 | Build `1ce3e26b`: lint, build, 690 unit tests, 104 browser checks | GitHub CI run 46487221416, and a clean checkout on 2026-11-30 |
 | The uploaded staging files are exactly the tested build | Hash comparison, record S1 |
-| On the real staging URL, with synthetic students | Phase 1, 2026-11-30, 18 checks passed: <br>- every route loads directly and after a refresh <br>- the security headers equal `vercel.json` <br>- Local Mode persists after a reload <br>- a presentation draw is drawn and verified against its seed <br>- reveal, done and undo <br>- on deck and Peek <br>- shortcuts off by default <br>- the student display shows only revealed names and keeps up in a second window <br>- backup, delete and "Put it back", and restore in a second, isolated browser profile <br>- "Continue in a new class" <br>- no request leaves the site |
+| On the real staging URL, with synthetic students | Phase 1, 2026-11-30, 18 checks passed: <br>- every route loads directly and after a refresh <br>- the security headers equal `vercel.json` <br>- Local Mode persists after a reload <br>- a presentation draw is drawn and verified against its seed <br>- reveal, done and undo <br>- on deck and Peek <br>- shortcuts off by default <br>- the student display shows only revealed names and keeps up in a second window <br>- backup, delete and "Put it back", and restore in a second, isolated browser profile <br>- "Continue in a new class" <br>- every request the RingWheel pages made went to the preview's own address. The Vercel sign-in exchange (with `vercel.com`) was done before the pages opened and is not counted: it is Vercel's, not the app's. |
 
 | **Not** verified | Who can close it |
 | --- | --- |
 | A physical two-screen rehearsal (projector) | Owner, on real hardware (`docs/verification.md`) |
 | A real school computer, browser and network, with Vercel sign-in | Owner |
 | Safari, Firefox | Owner, if they will be used |
-| Whether promoting a prebuilt preview to production rebuilds or changes any file | Must be demonstrated by a hash check the first time it is done (section 5, step 8) |
+| What promoting the prebuilt staging preview would produce | Not tried. Vercel documents that promoting a Preview deployment creates a **new** production deployment and builds it (section 5, "Not the preferred way"). The release procedure avoids this. |
+| The production upload (`vercel build --prod`, then `vercel deploy --prebuilt --prod`) on this project | Not yet done. Section 5, steps 11 to 13 verify it by hashes. |
 | Behavior after a production rollback | Has never been done |
 
 ## 5. Release procedure (proposed; needs approval each time)
@@ -166,25 +167,86 @@ vercel deploy --prebuilt
 vercel api /v6/deployments/<deployment-id>/files
 ```
 
-8. **Validate on staging.** Synthetic students only. Run `docs/verification.md`, sections
-   "On a protected staging preview" and "Owner-performed hardware checks". A failed check stops
-   the release. Data typed here stays at the staging URL.
-9. **Owner approval for production.** Approve the exact deployment id and SHA, with decisions
-   D-A, D-B and D-C written down.
-10. **Put it into production.** Do one of these, never both:
-    - promote the validated staging deployment, or
-    - deploy the same tested output to production with `--prebuilt --prod`. That requires a
-      `vercel build --prod` first, whose static output must again equal the hashes from step 4.
+8. **Automated staging checks.** Synthetic students only. Run `docs/verification.md`, "On a
+   protected staging preview". A failed check stops the release. Data typed here stays at the
+   staging URL.
+9. **Owner checks before production approval, on the staging URL.** Run `docs/verification.md`,
+   "Owner checks before production approval". These are owner-performed and not automated:
+   - the physical two-screen rehearsal;
+   - the school computer, browser and network, with Vercel sign-in;
+   - backup and restore, both on the protected **staging** URL.
 
-    Whether a promotion rebuilds or changes files is **unverified**. Either way, repeat step 7 on
-    whatever deployment now serves the production domain. Its static files must match step 4
-    exactly. If they do not, roll back (section 7) and stop.
-11. **Smoke checks on the production address.** Run `docs/verification.md`, "After a frontend
-    deploy" and "Before class, presentations", with synthetic data.
-    - Confirm the protection matches D-B: an anonymous request is either redirected to sign-in
-      (protected) or shows the app (public).
-    - Confirm the response headers equal `vercel.json`.
-12. **Record the release** (section 6) in a documentation PR.
+   The production address may not exist yet, so nothing here depends on it. Record the date and
+   the result of each check. A check not done is recorded as not done, never as passed.
+10. **Owner approval for production.** The owner approves, in writing:
+    - the exact SHA;
+    - the staging deployment id whose checks passed;
+    - the SHA-256 list from step 4;
+    - decisions D-A, D-B and D-C.
+
+    Nothing after this step may run without that approval.
+11. **Build the production output locally, from the same tested files.** In the same clean
+    checkout, at the same SHA, linked to the production project chosen in D-A, without pulling
+    environment files:
+
+    ```bash
+    vercel build --prod
+    ```
+
+    - `.vercel/output/builds.json` must say `"target": "production"`.
+    - The `.vercel/output/static/` files must give exactly the SHA-256 list from step 4.
+    - `.vercel/` must hold no `.env*` file.
+    - Any difference stops the release.
+12. **Upload to production**, only with the approval from step 10:
+
+    ```bash
+    vercel deploy --prebuilt --prod
+    ```
+
+    Record the new deployment id. On a new project this is also its first deployment, which
+    Vercel always makes production.
+13. **Verify, independently, what the production address serves.** Two checks, both required:
+    - The deployment now assigned to the production domain is the one from step 12. Its file
+      list (step 7's method) must match the SHA-1 list from step 4.
+    - Independently of Vercel's records, fetch `index.html` and every file under `/assets/` from
+      the **production address**, with a signed-in client if D-B keeps sign-in, and compare their
+      SHA-256 with step 4.
+
+    Any mismatch: follow section 7 (rollback or roll forward, with the owner) and stop.
+14. **Release acceptance on the production address. This is a gate.** Run `docs/verification.md`,
+    "Release acceptance on the production address", with synthetic data. It repeats the staging
+    and owner checks on the final address:
+    - the two-screen rehearsal;
+    - the school computer, network and sign-in as decided in D-B;
+    - backup and restore on the production address;
+    - access protection and response headers.
+
+    The release is **not accepted**, and teachers are not told to use it, until every check
+    passes. A failure means a rollback-or-roll-forward decision with the owner (section 7).
+15. **Record the release** (section 6) in a documentation PR, including step 14's results.
+
+### Not the preferred way: promoting the staging preview
+
+Checked against Vercel's documentation on 2026-12-01 ("vercel promote", "Promote a preview
+deployment to production"):
+- Promoting a deployment built for the **Preview** environment does not just point the
+  production domain at it. It creates a **new** production deployment, which Vercel builds.
+- The CLI prints a link and does not wait for that build.
+
+The result is a different deployment, with a different id, built by Vercel rather than locally.
+That is why the procedure above uploads a locally built, hash-checked production output instead.
+
+If promotion is ever used anyway:
+- the owner approves that method separately;
+- the new deployment it creates goes through steps 13 and 14 in full, as if it were an untested
+  build;
+- a hash mismatch means it is not the tested build.
+
+Also documented by Vercel, and **not** part of this procedure without separate approval:
+- a staged production deployment, `vercel --prod --skip-domain`, creates a production
+  deployment without giving it the production domain, so it could be checked before any traffic
+  reaches it;
+- `vercel promote` then assigns the domain.
 
 Things this procedure never does:
 
@@ -192,8 +254,9 @@ Things this procedure never does:
 - add environment variables;
 - create a share link or a protection-bypass secret;
 - touch real classroom data;
-- build on Vercel;
-- skip a hash check.
+- build on Vercel (promoting a preview would; see above);
+- skip a hash check;
+- treat an owner hardware check that was not done as passed.
 
 ## 6. Release records
 
@@ -247,8 +310,12 @@ No production release has been made. As of 2026-11-30, production serves the pla
    Presentations. Never pick a build from before Presentation Draw while any class has draws,
    except as an emergency (below). Never pick the placeholder unless taking the app offline is
    the intent.
-3. Roll back on the same production address (Vercel dashboard: Deployments, then promote or
-   instant-rollback to the target).
+3. Roll back on the same production address (Vercel dashboard: Deployments, then
+   instant-rollback to the target or promote it).
+   - The target must be a deployment that was built for **production**. Vercel's documentation
+     says pointing production at such a deployment does not rebuild it.
+   - Promoting a **preview** creates a new, Vercel-built deployment (section 5) and is not a
+     rollback.
 4. Repeat release step 7 on the deployment now serving production. Its file hashes must equal
    the target's recorded hashes.
 5. Run "After a rollback" in `docs/verification.md`.
@@ -289,5 +356,6 @@ Follow-ups, each needing its own approval:
 
 - Add `.vercel` to `.gitignore`. That is a repository configuration change, so it is not in this
   documentation update.
-- Demonstrate, with hashes, what promotion does to a prebuilt deployment (section 5, step 10).
+- If promoting a preview, or a staged production deployment with `--skip-domain`, is ever
+  wanted, approve and test it separately (section 5, "Not the preferred way").
 - Consider removing the outdated `a785855` preview once it is no longer needed for comparison.
