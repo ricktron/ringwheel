@@ -73,8 +73,8 @@ Presentations are kept in this browser, in either mode.
 Part of the release procedure in `docs/VERCEL.md`, section 5. Use synthetic students only:
 anything typed here stays at this preview's address and is not part of any real class.
 
-- [ ] The release record holds the exact commit, a green CI run, and the SHA-256 and SHA-1 lists
-      of the tested `dist/`.
+- [ ] Release steps 1 to 4 are done and written down: the exact commit, a green CI run, and the
+      SHA-256 and SHA-1 lists of the tested `dist/`.
 - [ ] Every file Vercel holds for this deployment matches the SHA-1 list (VERCEL.md, step 7).
 - [ ] Opened without signing in (a private window), the preview shows Vercel's sign-in page, not
       RingWheel.
@@ -169,8 +169,10 @@ before acceptance. Items marked "owner" are owner-performed, not automated.
       sign-in as decided in D-B.
 - [ ] **Owner:** backup and restore of a synthetic class on the production address, into a
       second browser profile.
-- [ ] The release and these results are recorded in VERCEL.md, section 6: date, commit,
-      deployment id, hashes, checks, approval.
+
+Acceptance is decided by the items above alone. Afterwards, whether they passed or not, record
+the deployment, evidence, approval and these results in VERCEL.md, section 6 (release step 15).
+That record is administrative closeout, not part of acceptance.
 
 ## After a rollback
 
@@ -182,7 +184,8 @@ before acceptance. Items marked "owner" are owner-performed, not automated.
       kept but hidden. Tell teachers not to back up, replace or delete classes until the next
       roll forward (VERCEL.md, section 7).
 - [ ] "Before class, Local Mode" passes.
-- [ ] The rollback is recorded in VERCEL.md, section 6.
+
+Afterwards, record the rollback and these results in VERCEL.md, section 6 (rollback step 6).
 
 ## If something is wrong
 

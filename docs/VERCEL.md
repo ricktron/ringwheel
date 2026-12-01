@@ -223,7 +223,10 @@ vercel api /v6/deployments/<deployment-id>/files
 
     The release is **not accepted**, and teachers are not told to use it, until every check
     passes. A failure means a rollback-or-roll-forward decision with the owner (section 7).
-15. **Record the release** (section 6) in a documentation PR, including step 14's results.
+15. **Record the release** (section 6) in a documentation PR, after step 14. Record the
+    deployment, the hashes, the approval and step 14's results, whether they passed or failed.
+    This is administrative closeout. It is not a condition of acceptance, which step 14 alone
+    decides.
 
 ### Not the preferred way: promoting the staging preview
 
