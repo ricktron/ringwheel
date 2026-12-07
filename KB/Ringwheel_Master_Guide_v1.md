@@ -1,7 +1,7 @@
 <!-- FILE: Ringwheel_Master_Guide_v1.md -->
 
 # Ringwheel – Master Guide v1  
-_Last updated: 2026-11-30_  
+_Last updated: 2026-12-07_  
 _Version: 1.2 (adds Presentation Draw, the student display, and backup refusal)_  
 _Baseline: 1.0, 2025-11-28. Earlier text is kept as written. Additions are marked "added in v1.1", "added in v1.2", or "v1.1 note" / "v1.2 note"._
 
@@ -53,6 +53,51 @@ Ringwheel exists to:
 - Make student selection **fast**, **fair**, and **visible** to the whole class.  
 - Preserve a basic record of selections and metadata (who, when, from which ring config).  
 - Let Rick experiment with different selection patterns (rings) without needing code changes each time.
+
+
+### 1.2a Future goal: Named Wedge Mode (owner direction, 2026-12-07)
+
+**Status: planned product goal only. No implementation, merge, or deployment authorized.**
+
+Add a **Named Wedge Mode** that lets a teacher spin a single animated wheel whose wedges
+contain editable labels, such as student names, teams, activities, questions, or prizes.
+The initial use case is randomly selecting Ecology presentation speakers without needing
+an external wheel. This is an additive third experience alongside the existing Ecology
+three-ring category draw and Presentation Draw (which privately fixes and manages a full
+speaking order). It must not alter either existing workflow or its selection/fairness rules.
+
+Desired behavior, subject to a separate bounded design and approval:
+
+- **Simple first:** select or create a named wheel, enter or paste one label per wedge,
+  choose a class roster when relevant, and spin. Start with equal odds for every eligible wedge.
+- **Wheel of Names-style presentation:** visibly spin labeled wedges, clearly highlight the
+  winning wedge, and remain readable on a classroom projector. Optional sound/theme
+  customization can follow the basic functionality.
+- **Fairness under teacher control:** offer a visible, reversible remove-winner/no-repeat
+  option, a way to restore a removed wedge, and clearly disclosed optional weighting in
+  Advanced settings; never silently change eligibility or odds.
+- **Reusable lists:** support teacher-entered names and CSV import initially. Explore
+  authenticated, teacher-approved Google Sheets import/sync later, without public exposure
+  of roster data or an assumption that the existing Connected Mode Sheet is arbitrary
+  Google Sheets integration.
+- **Session continuity:** distinguish a wheel's saved list from its current spin session;
+  preserve selections and removal state safely where appropriate, with backup/restore
+  consistent with Ringwheel's existing storage rules.
+- **Mode boundaries:** keep Named Wedge selection independent from Ecology's Region,
+  Taxon and IUCN rules, veto, pair cap, and Plantae Mercy, and independent from
+  Presentation Draw's precomputed order and reveal/record workflow.
+- **Product scope:** pursue parity with Wheel of Names for useful classroom tasks, not
+  full feature-by-feature cloning as an immediate release requirement. Fancy themes,
+  shareable wheel libraries, multi-wheel arrangements, and cloud syncing require
+  separately prioritized decisions.
+
+Coordinate this goal with [Custom Ring Builder issue #11](https://github.com/ricktron/ringwheel/issues/11),
+which already proposes one-to-three editable rings and reusable named presets. Named
+Wedge Mode is a specific single-ring selection experience, not a replacement for that
+proposal. Before implementation, approve a scoped UX/architecture blueprint, test equal
+and weighted selection fairness, verify projector and accessibility behavior with
+synthetic data, and protect local data, cross-mode isolation, and rollback compatibility.
+
 
 ### 1.3 Non-goals (for v1)
 
